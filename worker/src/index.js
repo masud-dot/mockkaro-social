@@ -237,6 +237,46 @@ async function discover(env) {
   return { found: found.length, inserted, errors };
 }
 
+// ---------- setup check: token test + subscribe account to webhooks ----------
+async function metaCheck(env) {
+  const out = {};
+  const tok = String((await igToken(env)) || env.PAGE_ACCESS_TOKEN || "");
+  out.tokenType = tok.startsWith("IG") ? "instagram-login" : tok.startsWith("EA") ? "facebook/unified" : tok ? "unknown" : "missing";
+  const step = async (name, fn) => { try { out[name] = await fn(); } catch (e) { out[name] = "ERROR: " + e.message; } };
+  if (out.tokenType === "instagram-login") {
+    await step("me", () => graph(env, "me", { ig: true, params: { fields: "user_id,username" } }));
+    await step("subscribe", () => graph(env, "me/subscribed_apps", { ig: true, method: "POST", params: { subscribed_fields: "comments,messages" } }));
+    await step("subscribedNow", () => graph(env, "me/subscribed_apps", { ig: true }));
+  } else {
+    await step("me", () => graph(env, "me", { ig: true, params: { fields: "id,name" } }));
+    await step("pages", () => graph(env, "me/accounts", { ig: true, params: { fields: "id,name,access_token,instagram_business_account{id,username}" } }));
+    if (Array.isArray(out.pages?.data)) {
+      for (const pg of out.pages.data) {
+        const igId = pg.instagram_business_account?.id;
+        if (igId) out.igUserId = igId;
+        await step(`subscribe_page_${pg.id}`, async () => {
+          const r = await fetch(`https://graph.facebook.com/${env.GRAPH_VERSION}/${pg.id}/subscribed_apps?subscribed_fields=feed,messages&access_token=${encodeURIComponent(pg.access_token)}`, { method: "POST" });
+          return r.json();
+        });
+        delete pg.access_token;
+      }
+    }
+    await step("igAccounts", () => graph(env, "me", { ig: true, params: { fields: "instagram_accounts{id,username}" } }));
+  }
+  if (out.igUserId) {
+    const t = String((await igToken(env)) || env.PAGE_ACCESS_TOKEN);
+    for (const host of ["graph.facebook.com", "graph.instagram.com"]) {
+      await step(`subscribe_ig_${host}`, async () => {
+        const r = await fetch(`https://${host}/${env.GRAPH_VERSION}/${out.igUserId}/subscribed_apps?subscribed_fields=comments,messages&access_token=${encodeURIComponent(t)}`, { method: "POST" });
+        return r.json();
+      });
+    }
+    await step("ig_subscribed_now", async () => (await fetch(`https://graph.facebook.com/${env.GRAPH_VERSION}/${out.igUserId}/subscribed_apps?access_token=${encodeURIComponent(t)}`)).json());
+  }
+  if (out.igUserId) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ig_user_id',?)").bind(String(out.igUserId)).run();
+  return out;
+}
+
 // ---------- dashboard API ----------
 async function api(req, env, url) {
   if (req.headers.get("x-admin-token") !== env.ADMIN_TOKEN) return json({ error: "unauthorized" }, 401, env);
@@ -272,7 +312,8 @@ async function api(req, env, url) {
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (req.method === "OPTIONS") return json({}, 204, env);
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 200, env).headers });
+    if (url.pathname === "/api/meta-check" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await metaCheck(env), 200, env);
 
     if (url.pathname === "/webhook") {
       if (req.method === "GET") {

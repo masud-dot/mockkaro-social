@@ -59,7 +59,7 @@ try { cfg = JSON.parse(localStorage.getItem("mk_cfg") || "{}"); } catch {}
 let status = "new";
 
 async function call(path, opts = {}) {
-  const r = await fetch(cfg.url.replace(/\/$/, "") + path, { ...opts, headers: { "content-type": "application/json", "x-admin-token": cfg.tok } });
+  const r = await fetch(cfg.url.replace(/\/(webhook)?\/?$/, "") + path, { ...opts, headers: { "content-type": "application/json", "x-admin-token": cfg.tok } });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
   return r.json();
 }
