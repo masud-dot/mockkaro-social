@@ -1,0 +1,25 @@
+name = "mockkaro-social-bot"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Daily hashtag discovery at 09:00 IST (03:30 UTC)
+[triggers]
+crons = ["30 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mockkaro-social"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+GRAPH_VERSION = "v21.0"
+SITE_URL = "https://mockkaro.in"
+TELEGRAM_URL = "https://t.me/mockkaro"
+INSTAGRAM_URL = "https://instagram.com/mockkaro"
+DASHBOARD_ORIGIN = "https://mockkaro-prospects.pages.dev"
+# Max 30 unique hashtags per 7 days (Meta limit). Keep this list under 25.
+HASHTAGS = "rrbntpc,rrbgroupd,sscgd,sscchsl,ssccgl,wbpolice,wbssc,upsi,biharpolice,sarkarinaukri,govtjobs,railwayexam"
+DAILY_PROSPECTS = "30"
+
+# Secrets (set with `wrangler secret put NAME`, never commit):
+# META_APP_SECRET, META_VERIFY_TOKEN, PAGE_ACCESS_TOKEN, PAGE_ID, IG_USER_ID, ADMIN_TOKEN

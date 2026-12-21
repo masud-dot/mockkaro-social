@@ -1,23 +1,115 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MockKaro Social</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>MockKaro Prospects</title>
 <style>
-:root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f4f6fa}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}aside{background:#111b2c;color:#fff;padding:25px 16px}aside h2{font-size:19px;margin:0 0 28px}.nav button{display:block;width:100%;text-align:left;background:none;color:#c5cede;border:0;padding:12px;border-radius:9px;margin:4px 0;cursor:pointer}.nav button.active,.nav button:hover{background:#25354d;color:white}main{padding:28px;max-width:1400px;width:100%;margin:auto}header{display:flex;justify-content:space-between;gap:14px;align-items:center;margin-bottom:22px}h1{font-size:26px;margin:0 0 5px}.muted{color:#78859a;font-size:13px}.notice{padding:13px 15px;border:1px solid #f0dca9;background:#fff8e7;color:#795b19;border-radius:10px;margin-bottom:18px}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.card,.panel{background:white;border:1px solid #e5e9f0;border-radius:12px;padding:17px}.value{font-size:26px;font-weight:750;margin:8px 0}.panel{margin-bottom:16px}.panel h3{margin:0 0 14px;font-size:16px}.page{display:none}.page.active{display:block}button,.btn{padding:10px 13px;border:1px solid #dbe1eb;border-radius:8px;background:white;color:#24324b;font-weight:650;cursor:pointer}.primary{background:#315ce8;color:white;border-color:#315ce8}.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}input,select{padding:10px;border:1px solid #dbe1eb;border-radius:8px;background:white}table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #edf0f5}th{color:#78859a;background:#f8f9fc}.tablewrap{overflow:auto}.tag{font-size:11px;background:#fff1d4;color:#93610c;padding:5px 8px;border-radius:20px}.integrations{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.status{color:#a36b10;font-size:12px}@media(max-width:900px){.cards{grid-template-columns:repeat(3,1fr)}}@media(max-width:650px){.layout{grid-template-columns:1fr}aside{padding:14px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap;width:auto}main{padding:16px}header{align-items:flex-start;flex-direction:column}.cards{grid-template-columns:repeat(2,1fr)}.integrations{grid-template-columns:1fr}table{min-width:650px}}
-</style></head><body><div class="layout"><aside><h2>◈ MockKaro Social</h2><nav class="nav"><button class="active" data-tab="overview">Overview</button><button data-tab="prospects">Prospects</button><button data-tab="runs">Runs</button><button data-tab="integrations">Integrations</button><button data-tab="settings">Settings</button></nav><p class="muted">Private workspace · Demo mode</p></aside><main><header><div><h1 id="title">Overview</h1><div class="muted">Discover, qualify and manage relevant audiences.</div></div><div><button id="csv">Export CSV</button> <button class="primary" id="run">Run now</button></div></header>
-<div class="notice"><b>Demo mode:</b> No database or social accounts are connected. Fictional sample records only; not real prospects. Review all prospects before outreach.</div>
-<section id="overview" class="page active"><div class="cards"><div class="card"><div class="muted">Discovered</div><div class="value" id="total">4</div><div class="muted">Demo entries</div></div><div class="card"><div class="muted">Qualified</div><div class="value" id="qualified">1</div></div><div class="card"><div class="muted">Pending review</div><div class="value" id="pending">2</div></div><div class="card"><div class="muted">Duplicates</div><div class="value">0</div></div><div class="card"><div class="muted">Daily target</div><div class="value" id="targetval">50</div></div></div><div class="panel"><h3>Recent demo prospects</h3><div class="tablewrap"><table><thead><tr><th>Profile</th><th>Platform</th><th>Niche</th><th>Score</th><th>Status</th></tr></thead><tbody id="recent"></tbody></table></div></div><div class="panel"><h3>Scheduler</h3><p>Daily at <b>09:00 Asia/Kolkata</b> · GitHub Actions · Python 3.12</p><p class="muted">Not active until this repository is pushed to GitHub and Actions is enabled.</p></div></section>
-<section id="prospects" class="page"><div class="panel"><h3>Prospect directory</h3><div class="filters"><input id="search" placeholder="Search profile or niche"><select id="platform"><option value="">All platforms</option><option>Instagram</option><option>Facebook</option></select><select id="status"><option value="">All statuses</option><option>Pending review</option><option>Qualified</option><option>Not relevant</option><option>Do not contact</option></select></div><div class="tablewrap"><table><thead><tr><th>Profile</th><th>Platform</th><th>Niche</th><th>Location</th><th>Score</th><th>Status</th><th>Source</th></tr></thead><tbody id="rows"></tbody></table></div><p class="muted" id="count"></p></div></section>
-<section id="runs" class="page"><div class="panel"><h3>Run history</h3><p class="muted">No runs yet. The scheduled worker will appear here after GitHub setup. The Run now button is currently a placeholder and does not trigger a remote job.</p></div></section>
-<section id="integrations" class="page"><div class="integrations"><div class="panel"><h3>Neon PostgreSQL</h3><div class="status">● Not connected</div><p class="muted">Dedicated database required. None has been created.</p></div><div class="panel"><h3>Metricool</h3><div class="status">● Not authorised</div><p class="muted">API access and credentials required.</p></div><div class="panel"><h3>Meta · Facebook / Instagram</h3><div class="status">● Not authorised</div><p class="muted">Requires Meta Developer App and authorised Page/Professional account.</p></div></div><div class="panel"><h3>Credential safety</h3><p class="muted">Store secrets in GitHub Actions or server-side environment variables, never in browser code.</p></div></section>
-<section id="settings" class="page"><div class="panel"><h3>Discovery settings</h3><label>Daily target (1–100) <input id="target" type="number" min="1" max="100" value="50"></label> <button id="save">Save</button><p class="muted">Saved locally in this browser. Update workflow configuration separately.</p><p class="muted">No follower scraping, automated follows or unsolicited bulk messaging.</p></div></section><p class="muted">MockKaro Social · demo interface · no connected accounts</p></main></div>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#667085;--line:#e4e7ec;--brand:#e85d04;--ok:#12805c}
+  *{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;z-index:2}
+  h1{font-size:17px;margin:0}h1 b{color:var(--brand)}
+  main{max-width:760px;margin:0 auto;padding:16px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:16px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .stat div{font-size:22px;font-weight:650}.stat span{color:var(--mute);font-size:12px}
+  .tabs{display:flex;gap:6px;margin-bottom:12px}
+  button{font:inherit;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px;cursor:pointer;min-height:36px}
+  button.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin-bottom:6px}
+  .pill{background:#fff2e8;color:var(--brand);border-radius:99px;padding:1px 8px;font-weight:600}
+  .cap{white-space:pre-wrap;word-break:break-word;max-height:4.4em;overflow:hidden;margin-bottom:10px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  a.open{display:inline-flex;align-items:center;text-decoration:none;background:var(--ok);color:#fff;border-radius:8px;padding:7px 12px;min-height:36px}
+  .empty{text-align:center;color:var(--mute);padding:40px 0}
+  dialog{border:1px solid var(--line);border-radius:12px;padding:18px;max-width:420px;width:92%}
+  label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+  input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+  .tip{font-size:13px;color:var(--mute);margin:0 0 14px}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>MockKaro</b> Prospects</h1>
+  <div class="row"><button id="runBtn">Find new</button><button id="setBtn">Settings</button></div>
+</header>
+<main>
+  <section class="stats" id="stats"></section>
+  <p class="tip">Open each post, like it and leave a helpful comment (not a sales pitch). Then mark it Done. 20–30 a day is plenty.</p>
+  <div class="tabs">
+    <button data-s="new" class="on">To do</button><button data-s="done">Done</button><button data-s="skip">Skipped</button>
+  </div>
+  <section id="list"></section>
+</main>
+<dialog id="dlg">
+  <form method="dialog">
+    <strong>Connect to the bot</strong>
+    <label>Worker URL</label><input id="url" placeholder="https://mockkaro-social-bot.xxxx.workers.dev">
+    <label>Admin token</label><input id="tok" type="password">
+    <div class="row" style="margin-top:14px"><button class="primary" id="save" value="ok">Save</button><button value="cancel">Cancel</button></div>
+  </form>
+</dialog>
 <script>
-const demo=[{name:"Demo Creator One",handle:"@demo_creator_one",platform:"Instagram",niche:"Education",location:"Kolkata",score:86,status:"Pending review"},{name:"Demo Learning Page",handle:"Demo Learning Page",platform:"Facebook",niche:"Exam preparation",location:"West Bengal",score:78,status:"Qualified"},{name:"Demo Study Community",handle:"@demo_study_community",platform:"Instagram",niche:"Student community",location:"India",score:72,status:"Pending review"},{name:"Demo Career Hub",handle:"Demo Career Hub",platform:"Facebook",niche:"Career guidance",location:"India",score:65,status:"Not relevant"}];
-let data=JSON.parse(localStorage.getItem("mkProspects")||"null")||demo;
-const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function render(){let q=(document.getElementById("search")?.value||"").toLowerCase(),p=document.getElementById("platform")?.value||"",s=document.getElementById("status")?.value||"";let a=data.filter(x=>(!q||(x.name+x.handle+x.niche).toLowerCase().includes(q))&&(!p||x.platform===p)&&(!s||x.status===s));document.getElementById("rows").innerHTML=a.map(x=>`<tr><td><b>${esc(x.name)}</b><br><small>${esc(x.handle)}</small></td><td>${esc(x.platform)}</td><td>${esc(x.niche)}</td><td>${esc(x.location)}</td><td>${x.score}</td><td><select data-h="${esc(x.handle)}"><option ${x.status==="Pending review"?"selected":""}>Pending review</option><option ${x.status==="Qualified"?"selected":""}>Qualified</option><option ${x.status==="Not relevant"?"selected":""}>Not relevant</option><option ${x.status==="Do not contact"?"selected":""}>Do not contact</option></select></td><td><span class="tag">DEMO</span></td></tr>`).join("")||'<tr><td colspan="7">No matching records</td></tr>';document.getElementById("recent").innerHTML=data.slice(0,4).map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.platform)}</td><td>${esc(x.niche)}</td><td>${x.score}</td><td>${esc(x.status)}</td></tr>`).join("");document.getElementById("total").textContent=data.length;document.getElementById("qualified").textContent=data.filter(x=>x.status==="Qualified").length;document.getElementById("pending").textContent=data.filter(x=>x.status==="Pending review").length;document.getElementById("count").textContent=`Showing ${a.length} of ${data.length} demo entries`;document.getElementById("targetval").textContent=localStorage.getItem("mkTarget")||50;}
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll(".page").forEach(x=>x.classList.remove("active"));document.getElementById(b.dataset.tab).classList.add("active");document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));document.getElementById("title").textContent=b.textContent});
-["search","platform","status"].forEach(id=>document.getElementById(id).addEventListener("input",render));
-document.getElementById("rows").addEventListener("change",e=>{if(e.target.dataset.h){let x=data.find(z=>z.handle===e.target.dataset.h);x.status=e.target.value;localStorage.setItem("mkProspects",JSON.stringify(data));render()}});
-document.getElementById("run").onclick=()=>alert("Not connected yet. Push the repository to GitHub and configure Actions before running. No job was started.");
-document.getElementById("save").onclick=()=>{let n=+document.getElementById("target").value;if(!Number.isInteger(n)||n<1||n>100)return alert("Choose 1–100.");localStorage.setItem("mkTarget",n);render();alert("Saved in this browser only.")};
-document.getElementById("csv").onclick=()=>{let cols=["name","handle","platform","niche","location","score","status"],csv=[cols.join(","),...data.map(r=>cols.map(k=>'"'+String(r[k]??"").replaceAll('"','""')+'"').join(","))].join("\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="mockkaro-social-demo.csv";a.click();URL.revokeObjectURL(a.href)};
-render();
-</script></body></html>
+const $ = (s) => document.querySelector(s);
+let cfg = {};
+try { cfg = JSON.parse(localStorage.getItem("mk_cfg") || "{}"); } catch {}
+let status = "new";
+
+async function call(path, opts = {}) {
+  const r = await fetch(cfg.url.replace(/\/$/, "") + path, { ...opts, headers: { "content-type": "application/json", "x-admin-token": cfg.tok } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  return r.json();
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function loadStats() {
+  const s = await call("/api/stats");
+  const items = [["Auto-replies today", s.repliesToday], ["Auto-replies 7d", s.repliesWeek], ["To do", s.queue], ["Done today", s.doneToday], ["Errors 7d", s.errorsWeek]];
+  $("#stats").innerHTML = items.map(([k, v]) => `<div class="stat"><div>${v}</div><span>${k}</span></div>`).join("");
+}
+async function loadList() {
+  const rows = await call(`/api/prospects?status=${status}`);
+  $("#list").innerHTML = rows.length ? rows.map((p) => `
+    <article class="card" id="p${p.id}">
+      <div class="meta"><span class="pill">${p.score}</span><span>${esc(p.platform)} · ${esc(p.source)}</span>${p.hashtag ? `<span>#${esc(p.hashtag)}</span>` : ""}${p.exam ? `<span>${esc(p.exam)}</span>` : ""}${p.username ? `<span>@${esc(p.username)}</span>` : ""}</div>
+      <div class="cap">${esc(p.caption)}</div>
+      <div class="row">
+        ${p.permalink ? `<a class="open" href="${esc(p.permalink)}" target="_blank" rel="noopener">Open post</a>` : p.username && p.platform === "instagram" ? `<a class="open" href="https://instagram.com/${esc(p.username)}" target="_blank" rel="noopener">Open profile</a>` : ""}
+        ${status !== "done" ? `<button onclick="mark(${p.id},'done')">Done</button>` : ""}
+        ${status !== "skip" ? `<button onclick="mark(${p.id},'skip')">Skip</button>` : ""}
+        ${status !== "new" ? `<button onclick="mark(${p.id},'new')">Back to to-do</button>` : ""}
+      </div>
+    </article>`).join("") : `<div class="empty">Nothing here yet.</div>`;
+}
+async function mark(id, s) {
+  await call(`/api/prospects/${id}`, { method: "POST", body: JSON.stringify({ status: s }) });
+  $("#p" + id)?.remove(); loadStats();
+}
+async function refresh() {
+  if (!cfg.url || !cfg.tok) { $("#dlg").showModal(); return; }
+  try { await Promise.all([loadStats(), loadList()]); }
+  catch (e) { $("#list").innerHTML = `<div class="empty">Could not reach the bot (${esc(e.message)}). Check Settings.</div>`; }
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.remove("on"));
+  b.classList.add("on"); status = b.dataset.s; loadList();
+});
+$("#setBtn").onclick = () => { $("#url").value = cfg.url || ""; $("#tok").value = cfg.tok || ""; $("#dlg").showModal(); };
+$("#save").onclick = () => {
+  cfg = { url: $("#url").value.trim(), tok: $("#tok").value.trim() };
+  try { localStorage.setItem("mk_cfg", JSON.stringify(cfg)); } catch {}
+  setTimeout(refresh, 0);
+};
+$("#runBtn").onclick = async () => {
+  $("#runBtn").disabled = true; $("#runBtn").textContent = "Searching…";
+  try { const r = await call("/api/run-discovery", { method: "POST" }); alert(`Found ${r.found}, added ${r.inserted}${r.errors.length ? "\n\n" + r.errors.join("\n") : ""}`); refresh(); }
+  catch (e) { alert(e.message); }
+  $("#runBtn").disabled = false; $("#runBtn").textContent = "Find new";
+};
+refresh();
+</script>
+</body>
+</html>

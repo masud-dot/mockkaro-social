@@ -1,0 +1,259 @@
+// MockKaro social bot — Cloudflare Worker (free tier)
+// 1. Webhook: comment keyword -> public reply + private DM (FB Page + Instagram)
+// 2. Webhook: DM keyword -> auto reply (inside Meta's 24h window)
+// 3. Cron: Instagram hashtag discovery -> prospects queue for the dashboard
+// 4. API for the Pages dashboard (token protected)
+
+const EXAMS = [
+  { re: /wbp|wb\s*police|kolkata\s*police|wbssc|wbcs|wbpsc|psc\s*clerk|food\s*si|west\s*bengal|পুলিশ|বাংলা/i, exam: "West Bengal exam", lang: "bn" },
+  { re: /up\s*si|up\s*police|uppsc|upsssc|bihar|bpsc|bssc|rajasthan|rpsc|mp\s*police|mppsc|haryana|hssc|jharkhand|jssc/i, exam: "state exam", lang: "hi" },
+  { re: /ntpc/i, exam: "RRB NTPC", lang: "hien" },
+  { re: /group\s*d|grp\s*d/i, exam: "RRB Group D", lang: "hien" },
+  { re: /alp/i, exam: "RRB ALP", lang: "hien" },
+  { re: /ssc\s*gd|\bgd\b/i, exam: "SSC GD", lang: "hien" },
+  { re: /chsl/i, exam: "SSC CHSL", lang: "hien" },
+  { re: /cgl/i, exam: "SSC CGL", lang: "hien" },
+];
+const TRIGGER = /mock|test|link|free|details?|info|syllabus|pdf|notes|join|ntpc|group\s*d|alp|ssc|rrb|gd|chsl|cgl|police|লিংক|লিঙ্ক|মক|टेस्ट|लिंक|मॉक|chahiye|chai|dijiye|দিন/i;
+
+function detectExam(text) {
+  for (const e of EXAMS) if (e.re.test(text)) return e;
+  return { exam: "govt exam", lang: "hien" };
+}
+
+function dmText(env, e, src) {
+  const link = `${env.SITE_URL}/?utm_source=${src}&utm_medium=dm&utm_campaign=autoreply`;
+  const tg = env.TELEGRAM_URL;
+  if (e.lang === "bn")
+    return `নমস্কার! ${e.exam}-এর প্রস্তুতির জন্য MockKaro-তে ফ্রি মক টেস্ট দিন 👇\n${link}\n\nনতুন চাকরির আপডেট পেতে আমাদের ফলো করুন আর Telegram চ্যানেলে যোগ দিন: ${tg}\n\nMock karo, pass karo!\n— MockKaro team`;
+  if (e.lang === "hi")
+    return `नमस्ते! ${e.exam} की तैयारी के लिए MockKaro पर फ्री मॉक टेस्ट दें 👇\n${link}\n\nनई जॉब अपडेट के लिए हमें फॉलो करें और Telegram चैनल जॉइन करें: ${tg}\n\nMock karo, pass karo!\n— MockKaro team`;
+  return `नमस्ते! ${e.exam} की तैयारी के लिए फ्री मॉक टेस्ट 👇\nFree mock test for ${e.exam}:\n${link}\n\nफॉलो करें और Telegram जॉइन करें / Follow us & join Telegram for job updates: ${tg}\n\nMock karo, pass karo!\n— MockKaro team`;
+}
+
+const PUBLIC = {
+  bn: ["ধন্যবাদ! লিংক আপনার ইনবক্সে পাঠানো হয়েছে 📩", "ইনবক্স চেক করুন, ফ্রি মক টেস্টের লিংক পাঠিয়েছি ✅", "পাঠানো হয়েছে! আপডেটের জন্য ফলো করুন 🙌"],
+  hi: ["धन्यवाद! लिंक आपके इनबॉक्स में भेज दिया है 📩", "इनबॉक्स चेक करें, फ्री मॉक टेस्ट का लिंक भेजा है ✅", "भेज दिया! अपडेट के लिए फॉलो करें 🙌"],
+  hien: ["Link sent to your inbox 📩 इनबॉक्स चेक करें!", "धन्यवाद! Free mock link DM में भेजा है ✅", "Sent! Follow for daily job updates 🙌"],
+};
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------- helpers ----------
+const json = (data, status = 200, env) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json",
+      "access-control-allow-origin": env?.DASHBOARD_ORIGIN || "*",
+      "access-control-allow-headers": "content-type,x-admin-token",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+    },
+  });
+
+async function graph(env, path, { method = "GET", params = {}, body } = {}) {
+  const url = new URL(`https://graph.facebook.com/${env.GRAPH_VERSION}/${path}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  url.searchParams.set("access_token", env.PAGE_ACCESS_TOKEN);
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) throw new Error(data.error?.message || `HTTP ${res.status}`);
+  return data;
+}
+
+async function validSignature(env, raw, header) {
+  if (!header?.startsWith("sha256=")) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.META_APP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const given = header.slice(7);
+  if (given.length !== hex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}
+
+async function alreadyHandled(env, extId) {
+  return !!(await env.DB.prepare("SELECT 1 FROM replies WHERE ext_id=?").bind(extId).first());
+}
+async function dmSentRecently(env, userId) {
+  return !!(await env.DB.prepare("SELECT 1 FROM replies WHERE user_id=? AND ok=1 AND created_at > datetime('now','-1 day')").bind(userId).first());
+}
+async function logReply(env, r) {
+  await env.DB.prepare("INSERT OR IGNORE INTO replies(platform,kind,ext_id,user_id,exam,ok,error) VALUES(?,?,?,?,?,?,?)")
+    .bind(r.platform, r.kind, r.extId, r.userId || null, r.exam || null, r.ok ? 1 : 0, r.error || null).run();
+}
+async function addProspect(env, p) {
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO prospects(platform,source,ext_id,username,permalink,caption,hashtag,exam,score) VALUES(?,?,?,?,?,?,?,?,?)"
+  ).bind(p.platform, p.source, p.extId, p.username || null, p.permalink || null, (p.caption || "").slice(0, 500), p.hashtag || null, p.exam || null, p.score || 0).run();
+}
+
+// ---------- webhook handlers ----------
+async function handleComment(env, { platform, commentId, text, fromId, fromName }) {
+  const ownIds = [env.PAGE_ID, env.IG_USER_ID];
+  if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
+  if (!TRIGGER.test(text)) return;
+  if (await alreadyHandled(env, commentId)) return;
+
+  const e = detectExam(text);
+  const src = platform === "instagram" ? "ig" : "fb";
+  let ok = true, error;
+  try {
+    if (!(await dmSentRecently(env, fromId))) {
+      // Private reply: 1 message per comment, allowed by Meta for comments on our own posts
+      await graph(env, "me/messages", { method: "POST", body: { recipient: { comment_id: commentId }, message: { text: dmText(env, e, src) } } });
+    }
+    const pub = pick(PUBLIC[e.lang]);
+    if (platform === "instagram") await graph(env, `${commentId}/replies`, { method: "POST", params: { message: pub } });
+    else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: pub } });
+  } catch (err) {
+    ok = false; error = String(err.message || err);
+  }
+  await logReply(env, { platform, kind: "comment", extId: commentId, userId: fromId, exam: e.exam, ok, error });
+  await addProspect(env, { platform, source: "commenter", extId: `${platform}:user:${fromId}`, username: fromName, caption: text, exam: e.exam, score: 90 });
+}
+
+async function handleMessage(env, platform, m) {
+  const text = m.message?.text;
+  const mid = m.message?.mid;
+  const sender = m.sender?.id;
+  if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID].includes(sender)) return;
+  if (!TRIGGER.test(text) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
+  if (await alreadyHandled(env, mid) || (await dmSentRecently(env, sender))) return;
+  const e = detectExam(text);
+  let ok = true, error;
+  try {
+    await graph(env, "me/messages", {
+      method: "POST",
+      body: { recipient: { id: sender }, messaging_type: "RESPONSE", message: { text: dmText(env, e, platform === "instagram" ? "ig" : "fb") } },
+    });
+  } catch (err) { ok = false; error = String(err.message || err); }
+  await logReply(env, { platform, kind: "dm", extId: mid, userId: sender, exam: e.exam, ok, error });
+  await addProspect(env, { platform, source: "dm", extId: `${platform}:user:${sender}`, caption: text, exam: e.exam, score: 95 });
+}
+
+async function handleWebhook(env, body) {
+  const platform = body.object === "instagram" ? "instagram" : "facebook";
+  for (const entry of body.entry || []) {
+    for (const ch of entry.changes || []) {
+      const v = ch.value || {};
+      if (platform === "instagram" && ch.field === "comments")
+        await handleComment(env, { platform, commentId: v.id, text: v.text, fromId: v.from?.id, fromName: v.from?.username });
+      if (platform === "facebook" && ch.field === "feed" && v.item === "comment" && v.verb === "add")
+        await handleComment(env, { platform, commentId: v.comment_id, text: v.message, fromId: v.from?.id, fromName: v.from?.name });
+    }
+    for (const m of entry.messaging || []) await handleMessage(env, platform, m);
+  }
+}
+
+// ---------- daily hashtag discovery ----------
+const SCORE_WORDS = /mock|test|preparation|taiyari|तैयारी|প্রস্তুতি|syllabus|exam|question|gk|reasoning|maths|ntpc|group\s*d|ssc|rrb|police|cut\s*off|admit|result/i;
+
+async function hashtagId(env, name) {
+  const row = await env.DB.prepare("SELECT ig_id FROM hashtags WHERE name=?").bind(name).first();
+  if (row) return row.ig_id;
+  const data = await graph(env, "ig_hashtag_search", { params: { user_id: env.IG_USER_ID, q: name } });
+  const id = data.data?.[0]?.id;
+  if (id) await env.DB.prepare("INSERT OR IGNORE INTO hashtags(name,ig_id) VALUES(?,?)").bind(name, id).run();
+  return id;
+}
+
+async function discover(env) {
+  const tags = env.HASHTAGS.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 25);
+  const limit = parseInt(env.DAILY_PROSPECTS || "30", 10);
+  const found = [];
+  const errors = [];
+  for (const tag of tags) {
+    try {
+      const id = await hashtagId(env, tag);
+      if (!id) continue;
+      const data = await graph(env, `${id}/recent_media`, {
+        params: { user_id: env.IG_USER_ID, fields: "id,caption,permalink,comments_count,like_count,timestamp", limit: "30" },
+      });
+      for (const m of data.data || []) {
+        const ageH = (Date.now() - Date.parse(m.timestamp)) / 36e5;
+        if (ageH > 72) continue;
+        const cap = m.caption || "";
+        let score = 30;
+        if (SCORE_WORDS.test(cap)) score += 30;
+        score += Math.min(20, (m.comments_count || 0) * 2);
+        score += Math.min(10, Math.floor((m.like_count || 0) / 20));
+        score += ageH < 24 ? 10 : 0;
+        found.push({ platform: "instagram", source: "hashtag", extId: `ig:media:${m.id}`, permalink: m.permalink, caption: cap, hashtag: tag, exam: detectExam(`${tag} ${cap}`).exam, score: Math.min(score, 100) });
+      }
+    } catch (err) {
+      errors.push(`${tag}: ${err.message}`);
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  let inserted = 0;
+  for (const p of found) {
+    if (inserted >= limit) break;
+    const before = await env.DB.prepare("SELECT 1 FROM prospects WHERE ext_id=?").bind(p.extId).first();
+    if (before) continue;
+    await addProspect(env, p);
+    inserted++;
+  }
+  await env.DB.prepare("INSERT INTO runs(found,inserted,message) VALUES(?,?,?)").bind(found.length, inserted, errors.join(" | ").slice(0, 1000) || "ok").run();
+  return { found: found.length, inserted, errors };
+}
+
+// ---------- dashboard API ----------
+async function api(req, env, url) {
+  if (req.headers.get("x-admin-token") !== env.ADMIN_TOKEN) return json({ error: "unauthorized" }, 401, env);
+  const p = url.pathname;
+  if (p === "/api/prospects" && req.method === "GET") {
+    const status = url.searchParams.get("status") || "new";
+    const { results } = await env.DB.prepare("SELECT * FROM prospects WHERE status=? ORDER BY score DESC, id DESC LIMIT 100").bind(status).all();
+    return json(results, 200, env);
+  }
+  const m = p.match(/^\/api\/prospects\/(\d+)$/);
+  if (m && req.method === "POST") {
+    const { status } = await req.json();
+    if (!["new", "done", "skip"].includes(status)) return json({ error: "bad status" }, 400, env);
+    await env.DB.prepare("UPDATE prospects SET status=?, updated_at=datetime('now') WHERE id=?").bind(status, m[1]).run();
+    return json({ ok: true }, 200, env);
+  }
+  if (p === "/api/stats") {
+    const q = (sql) => env.DB.prepare(sql).first();
+    const [today, week, errs, queue, doneToday, lastRun] = await Promise.all([
+      q("SELECT COUNT(*) n FROM replies WHERE ok=1 AND created_at > datetime('now','start of day')"),
+      q("SELECT COUNT(*) n FROM replies WHERE ok=1 AND created_at > datetime('now','-7 day')"),
+      q("SELECT COUNT(*) n FROM replies WHERE ok=0 AND created_at > datetime('now','-7 day')"),
+      q("SELECT COUNT(*) n FROM prospects WHERE status='new'"),
+      q("SELECT COUNT(*) n FROM prospects WHERE status='done' AND updated_at > datetime('now','start of day')"),
+      q("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
+    ]);
+    return json({ repliesToday: today.n, repliesWeek: week.n, errorsWeek: errs.n, queue: queue.n, doneToday: doneToday.n, lastRun }, 200, env);
+  }
+  if (p === "/api/run-discovery" && req.method === "POST") return json(await discover(env), 200, env);
+  return json({ error: "not found" }, 404, env);
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    if (req.method === "OPTIONS") return json({}, 204, env);
+
+    if (url.pathname === "/webhook") {
+      if (req.method === "GET") {
+        const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === env.META_VERIFY_TOKEN;
+        return ok ? new Response(url.searchParams.get("hub.challenge")) : new Response("forbidden", { status: 403 });
+      }
+      const raw = await req.text();
+      if (!(await validSignature(env, raw, req.headers.get("x-hub-signature-256")))) return new Response("bad signature", { status: 401 });
+      ctx.waitUntil(handleWebhook(env, JSON.parse(raw)).catch((e) => console.error(e)));
+      return new Response("EVENT_RECEIVED"); // answer Meta fast, work continues in background
+    }
+    if (url.pathname.startsWith("/api/")) return api(req, env, url);
+    if (url.pathname === "/") return new Response("MockKaro social bot is running");
+    return new Response("not found", { status: 404 });
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(discover(env));
+  },
+};
