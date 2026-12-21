@@ -65,17 +65,19 @@ async function igUserId(env) {
 }
 async function refreshIgToken(env) {
   const tok = await igToken(env);
-  if (!tok) return;
+  if (!tok || !String(tok).startsWith("IG")) return; // system-user tokens never expire
   const res = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(tok)}`);
   const data = await res.json().catch(() => ({}));
   if (data.access_token) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ig_token',?)").bind(data.access_token).run();
 }
 
 async function graph(env, path, { method = "GET", params = {}, body, ig = false } = {}) {
-  const host = ig ? "graph.instagram.com" : "graph.facebook.com";
+  // Instagram-login tokens start with "IG" (graph.instagram.com). Unified-login / system-user tokens start with "EA" (graph.facebook.com).
+  const token = ig ? (await igToken(env)) || env.PAGE_ACCESS_TOKEN : env.PAGE_ACCESS_TOKEN;
+  const host = ig && String(token).startsWith("IG") ? "graph.instagram.com" : "graph.facebook.com";
   const url = new URL(`https://${host}/${env.GRAPH_VERSION}/${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  url.searchParams.set("access_token", ig ? await igToken(env) : env.PAGE_ACCESS_TOKEN);
+  url.searchParams.set("access_token", token);
   const res = await fetch(url, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
@@ -185,16 +187,16 @@ const SCORE_WORDS = /mock|test|preparation|taiyari|तैयारी|প্র�
 async function hashtagId(env, name) {
   const row = await env.DB.prepare("SELECT ig_id FROM hashtags WHERE name=?").bind(name).first();
   if (row) return row.ig_id;
-  const data = await graph(env, "ig_hashtag_search", { params: { user_id: env.IG_USER_ID, q: name } });
+  const data = await graph(env, "ig_hashtag_search", { ig: true, params: { user_id: env.IG_USER_ID, q: name } });
   const id = data.data?.[0]?.id;
   if (id) await env.DB.prepare("INSERT OR IGNORE INTO hashtags(name,ig_id) VALUES(?,?)").bind(name, id).run();
   return id;
 }
 
 async function discover(env) {
-  if (!env.PAGE_ACCESS_TOKEN || !env.IG_USER_ID) {
+  if (!(env.IG_ACCESS_TOKEN || env.PAGE_ACCESS_TOKEN) || !env.IG_USER_ID) {
     await env.DB.prepare("INSERT INTO runs(found,inserted,message) VALUES(0,0,?)").bind("skipped: hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID").run();
-    return { found: 0, inserted: 0, errors: ["Hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID (Facebook login). Comment/DM bot works without it."] };
+    return { found: 0, inserted: 0, errors: ["Hashtag search needs IG_USER_ID and an access token. Comment/DM bot works without it."] };
   }
   const tags = env.HASHTAGS.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 25);
   const limit = parseInt(env.DAILY_PROSPECTS || "30", 10);
@@ -204,7 +206,7 @@ async function discover(env) {
     try {
       const id = await hashtagId(env, tag);
       if (!id) continue;
-      const data = await graph(env, `${id}/recent_media`, {
+      const data = await graph(env, `${id}/recent_media`, { ig: true,
         params: { user_id: env.IG_USER_ID, fields: "id,caption,permalink,comments_count,like_count,timestamp", limit: "30" },
       });
       for (const m of data.data || []) {
