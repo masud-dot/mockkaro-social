@@ -20,8 +20,8 @@ DASHBOARD_ORIGIN = "https://mockkaro-prospects.pages.dev"
 # Max 30 unique hashtags per 7 days (Meta limit). Keep this list under 25.
 HASHTAGS = "rrbntpc,rrbgroupd,sscgd,sscchsl,ssccgl,wbpolice,wbssc,upsi,biharpolice,sarkarinaukri,govtjobs,railwayexam"
 DAILY_PROSPECTS = "30"
-# Extra comment/DM keywords (comma separated, case does not matter). Edit in Cloudflare: Worker > Settings > Variables and Secrets
-TRIGGER_WORDS = "price,kitna,fees,paid,course,result,admit card,cut off,vacancy,form,apply"
+# Extra keywords (optional). Main keyword list is managed in the dashboard (Keywords & # tab).
+TRIGGER_WORDS = ""
 
 # Secrets (set with `wrangler secret put NAME`, never commit):
 # META_APP_SECRET, IG_APP_SECRET, IG_ACCESS_TOKEN (Instagram login), META_VERIFY_TOKEN, ADMIN_TOKEN
