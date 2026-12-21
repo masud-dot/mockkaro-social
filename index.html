@@ -28,6 +28,9 @@
   dialog{border:1px solid var(--line);border-radius:12px;padding:18px;max-width:420px;width:92%}
   label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
   input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+  .sug{background:#f2f8f5;border:1px dashed #9cc9b4;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-size:14px;white-space:pre-wrap}
+  .sug b{display:block;font-size:12px;color:var(--ok);margin-bottom:2px}
+  .fb{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}.fb a{font-size:13px;text-decoration:none;background:#e7f0ff;color:#1856c4;border-radius:99px;padding:5px 10px}
   .tip{font-size:13px;color:var(--mute);margin:0 0 14px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
   .chip{display:inline-flex;align-items:center;gap:6px;background:#eef2f7;border-radius:99px;padding:4px 6px 4px 12px;font-size:14px}
@@ -45,6 +48,7 @@
 <main>
   <section class="stats" id="stats"></section>
   <p class="tip">Open each post, like it and leave a helpful comment (not a sales pitch). Then mark it Done. 20–30 a day is plenty.</p>
+  <div class="fb" id="fb"></div>
   <div class="tabs">
     <button data-s="new" class="on">To do</button><button data-s="done">Done</button><button data-s="skip">Skipped</button><button data-v="kw">Keywords &amp; #</button>
   </div>
@@ -98,6 +102,7 @@ async function loadList() {
     <article class="card" id="p${p.id}">
       <div class="meta"><span class="pill">${p.score}</span><span>${esc(p.platform)} · ${esc(p.source)}</span>${p.hashtag ? `<span>#${esc(p.hashtag)}</span>` : ""}${p.exam ? `<span>${esc(p.exam)}</span>` : ""}${p.username ? `<span>@${esc(p.username)}</span>` : ""}</div>
       <div class="cap">${esc(p.caption)}</div>
+      <div class="sug"><b>Suggested comment (tap to copy)</b><span onclick="copyTxt(this)">${esc(suggest(p))}</span></div>
       <div class="row">
         ${p.permalink ? `<a class="open" href="${esc(p.permalink)}" target="_blank" rel="noopener">Open post</a>` : p.username && p.platform === "instagram" ? `<a class="open" href="https://instagram.com/${esc(p.username)}" target="_blank" rel="noopener">Open profile</a>` : ""}
         ${status !== "done" ? `<button onclick="mark(${p.id},'done')">Done</button>` : ""}
@@ -154,6 +159,42 @@ document.querySelectorAll(".tabs button[data-v]").forEach((b) => b.onclick = () 
 });
 document.querySelectorAll(".tabs button[data-s]").forEach((b) => b.addEventListener("click", () => { $("#list").hidden = false; $("#kw").hidden = true; }));
 ["kwIn", "htIn"].forEach((id) => $("#" + id).addEventListener("keydown", (e) => { if (e.key === "Enter") addItems(id === "kwIn" ? "keywords" : "hashtags", id); }));
+
+const TIPS = {
+  bn: [
+    "দারুণ পোস্ট! প্রতিদিন অন্তত একটা ফুল মক দিন আর ভুলগুলো আলাদা খাতায় লিখে রাখুন, রিভিশনে খুব কাজে লাগে।",
+    "আগের বছরের প্রশ্ন (PYQ) ২-৩ বার সলভ করুন, অনেক প্রশ্ন একই প্যাটার্নে আসে। সবাইকে শুভেচ্ছা!",
+    "টাইম ম্যানেজমেন্টই আসল। আগে সহজ প্রশ্ন শেষ করুন, কঠিনগুলো পরে। অল দ্য বেস্ট!",
+    "রিজনিং আর ম্যাথে রোজ ৩০ মিনিট প্র্যাকটিস করলে স্পিড অনেক বাড়ে। খুব উপকারী পোস্ট!"
+  ],
+  hi: [
+    "बढ़िया पोस्ट! रोज़ एक फुल मॉक दें और गलतियाँ अलग नोटबुक में लिखें, रिवीजन में बहुत काम आता है।",
+    "पिछले साल के पेपर (PYQ) 2-3 बार हल करें, काफी सवाल उसी पैटर्न पर आते हैं। सभी को शुभकामनाएँ!",
+    "टाइम मैनेजमेंट सबसे ज़रूरी है। पहले आसान सवाल करें, कठिन बाद में। ऑल द बेस्ट!",
+    "रीज़निंग और मैथ्स की रोज़ 30 मिनट प्रैक्टिस से स्पीड बहुत बढ़ती है। उपयोगी पोस्ट!"
+  ],
+  hien: [
+    "Very useful! Roz ek full mock do aur galtiyan ek alag notebook me likho, revision me bahut help karta hai.",
+    "PYQ (previous year papers) 2-3 baar solve karo, kaafi questions same pattern pe aate hain. All the best!",
+    "Time management hi game changer hai. Pehle easy questions, tough wale baad me. Best of luck everyone!",
+    "Daily 30 min reasoning + maths practice se speed kaafi badhti hai. Great post!"
+  ]
+};
+const LANG = [[/wb|west bengal|kolkata|wbssc|wbcs|wbp|slst|পুলিশ|বাংলা/i, "bn"], [/up\s*si|uppolice|up police|bihar|rajasthan|mp police|haryana|jharkhand|state exam/i, "hi"]];
+function suggest(p) {
+  const t = `${p.exam || ""} ${p.hashtag || ""} ${p.caption || ""}`;
+  const lang = (LANG.find(([re]) => re.test(t)) || [0, "hien"])[1];
+  const list = TIPS[lang];
+  return list[Number(p.id || 0) % list.length];
+}
+function copyTxt(el) {
+  const done = () => { const o = el.textContent; el.textContent = "Copied ✓"; setTimeout(() => (el.textContent = o), 1200); };
+  try { navigator.clipboard.writeText(el.textContent).then(done, done); } catch { done(); }
+}
+const FB_SEARCH = ["RRB NTPC", "RRB Group D", "SSC GD", "SSC CGL", "WB Police", "WBSSC", "UP Police", "sarkari naukri mock test"];
+document.getElementById("fb").innerHTML = '<span class="hint" style="width:100%">Facebook (open, then comment by hand):</span>' +
+  FB_SEARCH.map((q) => `<a href="https://www.facebook.com/search/posts/?q=${encodeURIComponent(q)}" target="_blank" rel="noopener">${q}</a>`).join("") +
+  `<a href="https://www.facebook.com/search/groups/?q=${encodeURIComponent("govt exam preparation")}" target="_blank" rel="noopener">Exam groups</a>`;
 refresh();
 </script>
 </body>
