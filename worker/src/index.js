@@ -237,6 +237,25 @@ async function discover(env) {
   return { found: found.length, inserted, errors };
 }
 
+// ---------- comment polling (backup when Meta webhooks are not delivered) ----------
+async function pollComments(env) {
+  const igId = await igUserId(env).catch(() => null);
+  if (!igId) return { error: "no IG user id" };
+  const data = await graph(env, `${igId}/media`, { ig: true, params: { fields: "id,timestamp,comments.limit(50){id,text,username,timestamp,from}", limit: "12" } });
+  let checked = 0, handled = 0;
+  for (const m of data.data || []) {
+    for (const c of m.comments?.data || []) {
+      checked++;
+      if ((Date.now() - Date.parse(c.timestamp)) / 36e5 > 48) continue;
+      if (String(c.username).toLowerCase() === "mockkaro") continue;
+      if (await alreadyHandled(env, c.id)) continue;
+      await handleComment(env, { platform: "instagram", commentId: c.id, text: c.text, fromId: c.from?.id || `u:${c.username}`, fromName: c.username, ownId: igId });
+      handled++;
+    }
+  }
+  return { checked, handled };
+}
+
 // ---------- setup check: token test + subscribe account to webhooks ----------
 async function metaCheck(env) {
   const out = {};
@@ -314,6 +333,7 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 200, env).headers });
     if (url.pathname === "/api/meta-check" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await metaCheck(env), 200, env);
+    if (url.pathname === "/api/poll" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await pollComments(env).catch((e) => ({ error: e.message })), 200, env);
 
     if (url.pathname === "/webhook") {
       if (req.method === "GET") {
@@ -330,6 +350,7 @@ export default {
     return new Response("not found", { status: 404 });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env)]));
+    if (event.cron === "30 3 * * *") ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env)]));
+    else ctx.waitUntil(pollComments(env).catch((e) => console.error("poll", e.message)));
   },
 };
