@@ -7,7 +7,15 @@
 const EXAMS = [
   { re: /wbp|wb\s*police|kolkata\s*police|wbssc|wbcs|wbpsc|psc\s*clerk|food\s*si|west\s*bengal|পুলিশ|বাংলা/i, exam: "West Bengal exam", lang: "bn" },
   { re: /up\s*si|up\s*police|uppsc|upsssc|bihar|bpsc|bssc|rajasthan|rpsc|mp\s*police|mppsc|haryana|hssc|jharkhand|jssc/i, exam: "state exam", lang: "hi" },
+  { re: /wb\s*tet|slst|primary\s*tet|প্রাথমিক/i, exam: "WB TET / SLST", lang: "bn" },
   { re: /ntpc/i, exam: "RRB NTPC", lang: "hien" },
+  { re: /\bmts\b/i, exam: "SSC MTS", lang: "hien" },
+  { re: /\bcpo\b/i, exam: "SSC CPO", lang: "hien" },
+  { re: /\brpf\b/i, exam: "RPF", lang: "hien" },
+  { re: /\bje\b|junior\s*engineer/i, exam: "RRB / SSC JE", lang: "hien" },
+  { re: /ctet|\btet\b|teacher/i, exam: "TET / teacher exam", lang: "hien" },
+  { re: /agniveer|army|navy|air\s*force|defence/i, exam: "defence exam", lang: "hien" },
+  { re: /ibps|\bsbi\b|bank/i, exam: "bank exam", lang: "hien" },
   { re: /group\s*d|grp\s*d/i, exam: "RRB Group D", lang: "hien" },
   { re: /alp/i, exam: "RRB ALP", lang: "hien" },
   { re: /ssc\s*gd|\bgd\b/i, exam: "SSC GD", lang: "hien" },
@@ -16,11 +24,19 @@ const EXAMS = [
 ];
 const TRIGGER = /mock|test|link|free|details?|info|syllabus|pdf|notes|join|ntpc|group\s*d|alp|ssc|rrb|gd|chsl|cgl|police|লিংক|লিঙ্ক|মক|टेस्ट|लिंक|मॉक|chahiye|chai|dijiye|দিন/i;
 
-// Extra keywords editable in Cloudflare (variable TRIGGER_WORDS, comma separated, any case)
-function isTrigger(env, text) {
+// Keywords: built-in regex + dashboard list (D1 settings "keywords") + env TRIGGER_WORDS. Case-insensitive.
+// English words match as whole words ("form" will not match "information"); Hindi/Bengali match anywhere.
+async function getList(env, key, fallback = "") {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key=?").bind(key).first().catch(() => null);
+  const raw = row?.value ?? fallback;
+  return String(raw).split(",").map((w) => w.trim().toLowerCase().replace(/^#/, "")).filter(Boolean);
+}
+const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+async function isTrigger(env, text) {
   if (TRIGGER.test(text)) return true;
   const t = String(text).toLowerCase();
-  return String(env.TRIGGER_WORDS || "").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean).some((w) => t.includes(w));
+  const words = [...(await getList(env, "keywords")), ...String(env.TRIGGER_WORDS || "").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean)];
+  return words.some((w) => (/^[a-z0-9 ]+$/.test(w) ? new RegExp(`(^|[^a-z0-9])${esc(w)}([^a-z0-9]|$)`).test(t) : t.includes(w)));
 }
 
 function detectExam(text) {
@@ -131,7 +147,7 @@ async function addProspect(env, p) {
 async function handleComment(env, { platform, commentId, text, fromId, fromName, ownId }) {
   const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
-  if (!isTrigger(env, text)) return;
+  if (!(await isTrigger(env, text))) return;
   if (await alreadyHandled(env, commentId)) return;
 
   const e = detectExam(text);
@@ -158,7 +174,7 @@ async function handleMessage(env, platform, m, ownId) {
   const mid = m.message?.mid;
   const sender = m.sender?.id;
   if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID, ownId].includes(sender)) return;
-  if (!isTrigger(env, text) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
+  if (!(await isTrigger(env, text)) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
   if (await alreadyHandled(env, mid) || (await dmSentRecently(env, sender))) return;
   const e = detectExam(text);
   let ok = true, error;
@@ -205,7 +221,8 @@ async function discover(env) {
     await env.DB.prepare("INSERT INTO runs(found,inserted,message) VALUES(0,0,?)").bind("skipped: hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID").run();
     return { found: 0, inserted: 0, errors: ["Hashtag search needs IG_USER_ID and an access token. Comment/DM bot works without it."] };
   }
-  const tags = env.HASHTAGS.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 25);
+  const dbTags = await getList(env, "hashtags");
+  const tags = (dbTags.length ? dbTags : env.HASHTAGS.split(",").map((s) => s.trim().replace(/^#/, "")).filter(Boolean)).slice(0, 25);
   const limit = parseInt(env.DAILY_PROSPECTS || "30", 10);
   const found = [];
   const errors = [];
@@ -330,6 +347,16 @@ async function api(req, env, url) {
       q("SELECT * FROM runs ORDER BY id DESC LIMIT 1"),
     ]);
     return json({ repliesToday: today.n, repliesWeek: week.n, errorsWeek: errs.n, queue: queue.n, doneToday: doneToday.n, lastRun }, 200, env);
+  }
+  if (p === "/api/settings" && req.method === "GET") {
+    return json({ keywords: await getList(env, "keywords"), hashtags: await getList(env, "hashtags", env.HASHTAGS) }, 200, env);
+  }
+  if (p === "/api/settings" && req.method === "POST") {
+    const body = await req.json();
+    const clean = (arr, max) => [...new Set((arr || []).map((w) => String(w).trim().toLowerCase().replace(/^#/, "")).filter((w) => w && w.length <= 60))].slice(0, max);
+    if (body.keywords) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('keywords',?)").bind(clean(body.keywords, 500).join(",")).run();
+    if (body.hashtags) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('hashtags',?)").bind(clean(body.hashtags, 25).join(",")).run();
+    return json({ ok: true }, 200, env);
   }
   if (p === "/api/run-discovery" && req.method === "POST") return json(await discover(env), 200, env);
   return json({ error: "not found" }, 404, env);
