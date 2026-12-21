@@ -50,10 +50,32 @@ const json = (data, status = 200, env) =>
     },
   });
 
-async function graph(env, path, { method = "GET", params = {}, body } = {}) {
-  const url = new URL(`https://graph.facebook.com/${env.GRAPH_VERSION}/${path}`);
+// Instagram (new "Instagram login") uses graph.instagram.com + its own token, refreshed daily and kept in D1
+async function igToken(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='ig_token'").first().catch(() => null);
+  return row?.value || env.IG_ACCESS_TOKEN;
+}
+async function igUserId(env) {
+  if (env.IG_USER_ID) return env.IG_USER_ID;
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='ig_user_id'").first().catch(() => null);
+  if (row) return row.value;
+  const me = await graph(env, "me", { ig: true, params: { fields: "user_id,username" } });
+  await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ig_user_id',?)").bind(String(me.user_id)).run();
+  return String(me.user_id);
+}
+async function refreshIgToken(env) {
+  const tok = await igToken(env);
+  if (!tok) return;
+  const res = await fetch(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(tok)}`);
+  const data = await res.json().catch(() => ({}));
+  if (data.access_token) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('ig_token',?)").bind(data.access_token).run();
+}
+
+async function graph(env, path, { method = "GET", params = {}, body, ig = false } = {}) {
+  const host = ig ? "graph.instagram.com" : "graph.facebook.com";
+  const url = new URL(`https://${host}/${env.GRAPH_VERSION}/${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  url.searchParams.set("access_token", env.PAGE_ACCESS_TOKEN);
+  url.searchParams.set("access_token", ig ? await igToken(env) : env.PAGE_ACCESS_TOKEN);
   const res = await fetch(url, {
     method,
     headers: body ? { "content-type": "application/json" } : {},
@@ -65,8 +87,12 @@ async function graph(env, path, { method = "GET", params = {}, body } = {}) {
 }
 
 async function validSignature(env, raw, header) {
+  for (const secret of [env.META_APP_SECRET, env.IG_APP_SECRET]) if (secret && (await checkSig(secret, raw, header))) return true;
+  return false;
+}
+async function checkSig(secret, raw, header) {
   if (!header?.startsWith("sha256=")) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.META_APP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw)));
   const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
   const given = header.slice(7);
@@ -93,8 +119,8 @@ async function addProspect(env, p) {
 }
 
 // ---------- webhook handlers ----------
-async function handleComment(env, { platform, commentId, text, fromId, fromName }) {
-  const ownIds = [env.PAGE_ID, env.IG_USER_ID];
+async function handleComment(env, { platform, commentId, text, fromId, fromName, ownId }) {
+  const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
   if (!TRIGGER.test(text)) return;
   if (await alreadyHandled(env, commentId)) return;
@@ -105,10 +131,11 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName 
   try {
     if (!(await dmSentRecently(env, fromId))) {
       // Private reply: 1 message per comment, allowed by Meta for comments on our own posts
-      await graph(env, "me/messages", { method: "POST", body: { recipient: { comment_id: commentId }, message: { text: dmText(env, e, src) } } });
+      const ig = platform === "instagram";
+      await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", { ig, method: "POST", body: { recipient: { comment_id: commentId }, message: { text: dmText(env, e, src) } } });
     }
     const pub = pick(PUBLIC[e.lang]);
-    if (platform === "instagram") await graph(env, `${commentId}/replies`, { method: "POST", params: { message: pub } });
+    if (platform === "instagram") await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message: pub } });
     else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: pub } });
   } catch (err) {
     ok = false; error = String(err.message || err);
@@ -117,17 +144,19 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName 
   await addProspect(env, { platform, source: "commenter", extId: `${platform}:user:${fromId}`, username: fromName, caption: text, exam: e.exam, score: 90 });
 }
 
-async function handleMessage(env, platform, m) {
+async function handleMessage(env, platform, m, ownId) {
   const text = m.message?.text;
   const mid = m.message?.mid;
   const sender = m.sender?.id;
-  if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID].includes(sender)) return;
+  if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID, ownId].includes(sender)) return;
   if (!TRIGGER.test(text) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
   if (await alreadyHandled(env, mid) || (await dmSentRecently(env, sender))) return;
   const e = detectExam(text);
   let ok = true, error;
   try {
-    await graph(env, "me/messages", {
+    const ig = platform === "instagram";
+    await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", {
+      ig,
       method: "POST",
       body: { recipient: { id: sender }, messaging_type: "RESPONSE", message: { text: dmText(env, e, platform === "instagram" ? "ig" : "fb") } },
     });
@@ -142,11 +171,11 @@ async function handleWebhook(env, body) {
     for (const ch of entry.changes || []) {
       const v = ch.value || {};
       if (platform === "instagram" && ch.field === "comments")
-        await handleComment(env, { platform, commentId: v.id, text: v.text, fromId: v.from?.id, fromName: v.from?.username });
+        await handleComment(env, { platform, commentId: v.id, text: v.text, fromId: v.from?.id, fromName: v.from?.username, ownId: entry.id });
       if (platform === "facebook" && ch.field === "feed" && v.item === "comment" && v.verb === "add")
         await handleComment(env, { platform, commentId: v.comment_id, text: v.message, fromId: v.from?.id, fromName: v.from?.name });
     }
-    for (const m of entry.messaging || []) await handleMessage(env, platform, m);
+    for (const m of entry.messaging || []) await handleMessage(env, platform, m, platform === "instagram" ? entry.id : null);
   }
 }
 
@@ -163,6 +192,10 @@ async function hashtagId(env, name) {
 }
 
 async function discover(env) {
+  if (!env.PAGE_ACCESS_TOKEN || !env.IG_USER_ID) {
+    await env.DB.prepare("INSERT INTO runs(found,inserted,message) VALUES(0,0,?)").bind("skipped: hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID").run();
+    return { found: 0, inserted: 0, errors: ["Hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID (Facebook login). Comment/DM bot works without it."] };
+  }
   const tags = env.HASHTAGS.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 25);
   const limit = parseInt(env.DAILY_PROSPECTS || "30", 10);
   const found = [];
@@ -254,6 +287,6 @@ export default {
     return new Response("not found", { status: 404 });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(discover(env));
+    ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env)]));
   },
 };

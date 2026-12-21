@@ -41,3 +41,8 @@ CREATE TABLE IF NOT EXISTS runs (
   inserted INTEGER NOT NULL DEFAULT 0,
   message TEXT
 );
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);

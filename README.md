@@ -37,7 +37,16 @@ index.html            dashboard (Cloudflare Pages)
 5. GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 6. GitHub → **Actions → Deploy bot → Run workflow**. When it's green, the worker URL is `https://mockkaro-social-bot.<your-subdomain>.workers.dev`.
 
-### C. Meta app (20 min + review wait)
+### C. Meta app — Instagram login (new unified setup)
+App dashboard → Instagram → **Set up** → **API setup with Instagram login**.
+1. **Generate access tokens** → **Add account** → log in as @mockkaro → copy the token → Cloudflare secret `IG_ACCESS_TOKEN` (the bot refreshes it daily by itself).
+2. **Set up Instagram business login / App settings** → copy **Instagram app secret** → Cloudflare secret `IG_APP_SECRET`.
+3. **Configure webhooks** → callback `https://<worker-url>/webhook`, verify token = `META_VERIFY_TOKEN` → **Verify and save** → subscribe `comments` and `messages`.
+4. Turn on **Webhook subscription** for the @mockkaro account in step 1.
+
+Facebook Page comments and the hashtag finder are optional and use the older Facebook-login token (steps below).
+
+### C2. Optional: Facebook Page + hashtag finder (legacy Facebook login)
 1. developers.facebook.com → **My Apps → Create App** → use case **Other** → type **Business** → name "MockKaro Bot".
 2. Add products **Webhooks**, **Messenger** and **Instagram** (Instagram API with Facebook Login).
 3. **App settings → Basic** → copy the **App Secret**.

@@ -22,4 +22,5 @@ HASHTAGS = "rrbntpc,rrbgroupd,sscgd,sscchsl,ssccgl,wbpolice,wbssc,upsi,biharpoli
 DAILY_PROSPECTS = "30"
 
 # Secrets (set with `wrangler secret put NAME`, never commit):
-# META_APP_SECRET, META_VERIFY_TOKEN, PAGE_ACCESS_TOKEN, PAGE_ID, IG_USER_ID, ADMIN_TOKEN
+# META_APP_SECRET, IG_APP_SECRET, IG_ACCESS_TOKEN (Instagram login), META_VERIFY_TOKEN, ADMIN_TOKEN
+# Optional (Facebook Page + hashtag finder): PAGE_ACCESS_TOKEN, PAGE_ID, IG_USER_ID
