@@ -9,7 +9,7 @@ crons = ["30 3 * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "mockkaro-social"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "ecd1923b-b83c-4cfd-a30e-50c969faa796"
 
 [vars]
 GRAPH_VERSION = "v21.0"
