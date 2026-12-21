@@ -16,6 +16,13 @@ const EXAMS = [
 ];
 const TRIGGER = /mock|test|link|free|details?|info|syllabus|pdf|notes|join|ntpc|group\s*d|alp|ssc|rrb|gd|chsl|cgl|police|লিংক|লিঙ্ক|মক|टेस्ट|लिंक|मॉक|chahiye|chai|dijiye|দিন/i;
 
+// Extra keywords editable in Cloudflare (variable TRIGGER_WORDS, comma separated, any case)
+function isTrigger(env, text) {
+  if (TRIGGER.test(text)) return true;
+  const t = String(text).toLowerCase();
+  return String(env.TRIGGER_WORDS || "").split(",").map((w) => w.trim().toLowerCase()).filter(Boolean).some((w) => t.includes(w));
+}
+
 function detectExam(text) {
   for (const e of EXAMS) if (e.re.test(text)) return e;
   return { exam: "govt exam", lang: "hien" };
@@ -124,7 +131,7 @@ async function addProspect(env, p) {
 async function handleComment(env, { platform, commentId, text, fromId, fromName, ownId }) {
   const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
-  if (!TRIGGER.test(text)) return;
+  if (!isTrigger(env, text)) return;
   if (await alreadyHandled(env, commentId)) return;
 
   const e = detectExam(text);
@@ -151,7 +158,7 @@ async function handleMessage(env, platform, m, ownId) {
   const mid = m.message?.mid;
   const sender = m.sender?.id;
   if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID, ownId].includes(sender)) return;
-  if (!TRIGGER.test(text) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
+  if (!isTrigger(env, text) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
   if (await alreadyHandled(env, mid) || (await dmSentRecently(env, sender))) return;
   const e = detectExam(text);
   let ok = true, error;
