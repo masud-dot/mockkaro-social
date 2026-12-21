@@ -12,6 +12,7 @@ database_name = "mockkaro-social"
 database_id = "ecd1923b-b83c-4cfd-a30e-50c969faa796"
 
 [vars]
+IG_USER_ID = "17841454197251255"
 GRAPH_VERSION = "v21.0"
 SITE_URL = "https://mockkaro.in"
 TELEGRAM_URL = "https://t.me/mockkaro"

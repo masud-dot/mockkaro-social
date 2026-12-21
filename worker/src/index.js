@@ -210,14 +210,15 @@ const SCORE_WORDS = /mock|test|preparation|taiyari|तैयारी|প্র�
 async function hashtagId(env, name) {
   const row = await env.DB.prepare("SELECT ig_id FROM hashtags WHERE name=?").bind(name).first();
   if (row) return row.ig_id;
-  const data = await graph(env, "ig_hashtag_search", { ig: true, params: { user_id: env.IG_USER_ID, q: name } });
+  const data = await graph(env, "ig_hashtag_search", { ig: true, params: { user_id: await igUserId(env), q: name } });
   const id = data.data?.[0]?.id;
   if (id) await env.DB.prepare("INSERT OR IGNORE INTO hashtags(name,ig_id) VALUES(?,?)").bind(name, id).run();
   return id;
 }
 
 async function discover(env) {
-  if (!(env.IG_ACCESS_TOKEN || env.PAGE_ACCESS_TOKEN) || !env.IG_USER_ID) {
+  const uid = await igUserId(env).catch(() => null);
+  if (!(env.IG_ACCESS_TOKEN || env.PAGE_ACCESS_TOKEN) || !uid) {
     await env.DB.prepare("INSERT INTO runs(found,inserted,message) VALUES(0,0,?)").bind("skipped: hashtag search needs PAGE_ACCESS_TOKEN and IG_USER_ID").run();
     return { found: 0, inserted: 0, errors: ["Hashtag search needs IG_USER_ID and an access token. Comment/DM bot works without it."] };
   }
@@ -231,7 +232,7 @@ async function discover(env) {
       const id = await hashtagId(env, tag);
       if (!id) continue;
       const data = await graph(env, `${id}/recent_media`, { ig: true,
-        params: { user_id: env.IG_USER_ID, fields: "id,caption,permalink,comments_count,like_count,timestamp", limit: "30" },
+        params: { user_id: uid, fields: "id,caption,permalink,comments_count,like_count,timestamp", limit: "30" },
       });
       for (const m of data.data || []) {
         const ageH = (Date.now() - Date.parse(m.timestamp)) / 36e5;
