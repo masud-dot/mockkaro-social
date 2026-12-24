@@ -96,7 +96,7 @@ async function refreshIgToken(env) {
 
 async function graph(env, path, { method = "GET", params = {}, body, ig = false } = {}) {
   // Instagram-login tokens start with "IG" (graph.instagram.com). Unified-login / system-user tokens start with "EA" (graph.facebook.com).
-  const token = ig ? (await igToken(env)) || env.PAGE_ACCESS_TOKEN : env.PAGE_ACCESS_TOKEN;
+  const token = ig ? (await igToken(env)) || env.PAGE_ACCESS_TOKEN : env.PAGE_ACCESS_TOKEN || (await pageInfo(env)).token;
   const host = ig && String(token).startsWith("IG") ? "graph.instagram.com" : "graph.facebook.com";
   const url = new URL(`https://${host}/${env.GRAPH_VERSION}/${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
@@ -281,6 +281,71 @@ async function pollComments(env) {
   return { checked, handled };
 }
 
+// ---------- Facebook Page: page token, comment + Messenger polling ----------
+// The system-user token can read the Page's own token from me/accounts; it is cached in D1 for a day.
+async function pageInfo(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='page_info'").first().catch(() => null);
+  if (row) {
+    const c = JSON.parse(row.value);
+    if (Date.now() - c.at < 864e5) return c;
+  }
+  const sys = await igToken(env);
+  if (!sys) throw new Error("no access token");
+  const r = await fetch(`https://graph.facebook.com/${env.GRAPH_VERSION}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(sys)}`);
+  const d = await r.json().catch(() => ({}));
+  const pg = (d.data || []).find((p) => !env.PAGE_ID || p.id === env.PAGE_ID) || null;
+  if (!pg) throw new Error(d.error?.message || "no Facebook Page on this token");
+  const info = { id: pg.id, name: pg.name, token: pg.access_token, at: Date.now() };
+  await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('page_info',?)").bind(JSON.stringify(info)).run();
+  return info;
+}
+
+const recent = (t, h) => (Date.now() - Date.parse(t)) / 36e5 <= h;
+
+async function pollFacebook(env) {
+  const pg = await pageInfo(env);
+  const data = await graph(env, `${pg.id}/feed`, { params: { fields: "id,created_time,comments.limit(50){id,message,from,created_time}", limit: "10" } });
+  let checked = 0, handled = 0;
+  for (const post of data.data || []) {
+    for (const c of post.comments?.data || []) {
+      checked++;
+      if (!recent(c.created_time, 48) || c.from?.id === pg.id || (await alreadyHandled(env, c.id))) continue;
+      await handleComment(env, { platform: "facebook", commentId: c.id, text: c.message, fromId: c.from?.id || `c:${c.id}`, fromName: c.from?.name, ownId: pg.id });
+      handled++;
+    }
+  }
+  return { checked, handled };
+}
+
+// Inbox polling (Messenger + Instagram DMs): replies to the latest incoming message if it is a keyword or greeting.
+async function pollInbox(env) {
+  const pg = await pageInfo(env);
+  const igId = await igUserId(env).catch(() => null);
+  const out = {};
+  for (const platform of ["messenger", "instagram"]) {
+    try {
+      const data = await graph(env, `${pg.id}/conversations`, { params: { platform, fields: "updated_time,messages.limit(1){id,message,from,created_time}", limit: "20" } });
+      let handled = 0;
+      for (const conv of data.data || []) {
+        const m = conv.messages?.data?.[0];
+        if (!m || !recent(m.created_time, 23) || [pg.id, igId].includes(m.from?.id)) continue;
+        if (await alreadyHandled(env, m.id)) continue;
+        await handleMessage(env, platform === "instagram" ? "instagram" : "facebook", { sender: { id: m.from?.id }, message: { mid: m.id, text: m.message } }, platform === "instagram" ? igId : null);
+        handled++;
+      }
+      out[platform] = handled;
+    } catch (e) {
+      out[platform] = "ERROR: " + e.message;
+    }
+  }
+  return out;
+}
+
+async function pollAll(env) {
+  const run = (fn) => fn(env).catch((e) => ({ error: e.message }));
+  return { instagram: await run(pollComments), facebook: await run(pollFacebook), inbox: await run(pollInbox) };
+}
+
 // ---------- setup check: token test + subscribe account to webhooks ----------
 async function metaCheck(env) {
   const out = {};
@@ -368,7 +433,7 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 200, env).headers });
     if (url.pathname === "/api/meta-check" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await metaCheck(env), 200, env);
-    if (url.pathname === "/api/poll" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await pollComments(env).catch((e) => ({ error: e.message })), 200, env);
+    if (url.pathname === "/api/poll" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await pollAll(env), 200, env);
 
     if (url.pathname === "/webhook") {
       if (req.method === "GET") {
@@ -386,6 +451,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     if (event.cron === "30 3 * * *") ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env)]));
-    else ctx.waitUntil(pollComments(env).catch((e) => console.error("poll", e.message)));
+    else ctx.waitUntil(pollAll(env));
   },
 };
