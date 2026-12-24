@@ -147,8 +147,8 @@ async function addProspect(env, p) {
 async function handleComment(env, { platform, commentId, text, fromId, fromName, ownId }) {
   const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
-  if (!(await isTrigger(env, text))) return;
   if (await alreadyHandled(env, commentId)) return;
+  if (!(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
 
   const e = detectExam(text);
   const src = platform === "instagram" ? "ig" : "fb";
@@ -167,6 +167,30 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
   }
   await logReply(env, { platform, kind: "comment", extId: commentId, userId: fromId, exam: e.exam, ok, error });
   await addProspect(env, { platform, source: "commenter", extId: `${platform}:user:${fromId}`, username: fromName, caption: text, exam: e.exam, score: 90 });
+}
+
+// Any other comment: one friendly public reply (no DM), at most one per person every 12 hours.
+const OTHER = {
+  bn: ["কমেন্টের জন্য ধন্যবাদ! 🙌 ফ্রি মক টেস্টের জন্য আমাদের MOCK লিখে DM করো।", "ধন্যবাদ! 😊 প্রতিদিনের আপডেট পেতে MockKaro ফলো করো। ফ্রি মক চাইলে MOCK লিখে DM করো।", "পাশে থাকার জন্য ধন্যবাদ! 💪 MOCK লিখে DM করলেই ফ্রি মক লিঙ্ক পাবে।"],
+  hi: ["कमेंट के लिए धन्यवाद! 🙌 फ्री मॉक टेस्ट के लिए हमें MOCK लिखकर DM करें।", "धन्यवाद! 😊 रोज़ के अपडेट के लिए MockKaro को फॉलो करें। फ्री मॉक के लिए MOCK लिखकर DM करें।", "साथ बने रहने के लिए धन्यवाद! 💪 MOCK लिखकर DM करें, फ्री मॉक लिंक मिल जाएगा।"],
+  hien: ["Thanks for the comment! 🙌 Free mock test ke liye humein MOCK likhkar DM karo.", "Thank you! 😊 Daily exam updates ke liye MockKaro ko follow karo. Free mock ke liye DM us MOCK.", "Thanks for the support! 💪 DM us MOCK and get the free mock link."],
+};
+async function replyOther(env, { platform, commentId, text, fromId }) {
+  const flag = await env.DB.prepare("SELECT value FROM settings WHERE key='reply_all'").first().catch(() => null);
+  if (flag?.value === "off") return;
+  if (/^[\s\p{Emoji_Presentation}\p{Extended_Pictographic}\u200d\ufe0f.!?]*$/u.test(text) && text.length < 3) return; // too short to answer
+  const recentOther = await env.DB.prepare("SELECT 1 FROM replies WHERE user_id=? AND kind='comment-other' AND created_at > datetime('now','-12 hours')").bind(fromId).first();
+  if (recentOther) return;
+  const lang = /[\u0980-\u09FF]/.test(text) ? "bn" : /[\u0900-\u097F]/.test(text) ? "hi" : detectExam(text).lang;
+  const msg = pick(OTHER[lang] || OTHER.hien);
+  let ok = true, error;
+  try {
+    if (platform === "instagram") await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message: msg } });
+    else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: msg } });
+  } catch (err) {
+    ok = false; error = String(err.message || err);
+  }
+  await logReply(env, { platform, kind: "comment-other", extId: commentId, userId: fromId, ok, error });
 }
 
 async function handleMessage(env, platform, m, ownId) {
