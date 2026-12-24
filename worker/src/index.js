@@ -4,23 +4,38 @@
 // 3. Cron: Instagram hashtag discovery -> prospects queue for the dashboard
 // 4. API for the Pages dashboard (token protected)
 
+// Most specific first. slug = exam page on mockkaro.in (/<slug>); page = other site page.
 const EXAMS = [
-  { re: /wbp|wb\s*police|kolkata\s*police|wbssc|wbcs|wbpsc|psc\s*clerk|food\s*si|west\s*bengal|পুলিশ|বাংলা/i, exam: "West Bengal exam", lang: "bn" },
-  { re: /up\s*si|up\s*police|uppsc|upsssc|bihar|bpsc|bssc|rajasthan|rpsc|mp\s*police|mppsc|haryana|hssc|jharkhand|jssc/i, exam: "state exam", lang: "hi" },
-  { re: /wb\s*tet|slst|primary\s*tet|প্রাথমিক/i, exam: "WB TET / SLST", lang: "bn" },
-  { re: /ntpc/i, exam: "RRB NTPC", lang: "hien" },
+  { re: /clerkship|psc\s*clerk/i, exam: "WBPSC Clerkship", lang: "bn", slug: "wbpsc-clerkship" },
+  { re: /\blda\b/i, exam: "WBPSC LDA", lang: "bn", slug: "wbpsc-lda" },
+  { re: /\bido\b/i, exam: "WBPSC IDO", lang: "bn", slug: "wbpsc-ido" },
+  { re: /wbpsc\s*vo|\bvo\b/i, exam: "WBPSC VO", lang: "bn", slug: "wbpsc-vo" },
+  { re: /wb\s*tet|slst|primary\s*tet|প্রাথমিক/i, exam: "WB TET / SLST", lang: "bn", page: "west-bengal" },
+  { re: /wbp|wb\s*police|kolkata\s*police|wbssc|wbcs|wbpsc|food\s*si|west\s*bengal|পুলিশ|বাংলা/i, exam: "West Bengal exam", lang: "bn", page: "west-bengal" },
+  { re: /up\s*si\b|up\s*police\s*si|sub\s*inspector/i, exam: "UP Police SI", lang: "hi", slug: "up-police-si" },
+  { re: /up\s*police|uppbpb/i, exam: "UP Police Constable", lang: "hi", slug: "up-police-constable" },
+  { re: /uptet|up\s*tet/i, exam: "UPTET", lang: "hi", slug: "uptet-paper-1" },
+  { re: /hssc|haryana\s*cet|cet\s*group\s*d/i, exam: "HSSC CET", lang: "hi", slug: "hssc-cet-group-d" },
+  { re: /rajasthan\s*cet|rssb\s*cet/i, exam: "Rajasthan CET", lang: "hi", slug: "rajasthan-cet-graduation" },
+  { re: /dsssb/i, exam: "DSSSB", lang: "hi", slug: "dsssb-mts" },
+  { re: /uppsc|upsssc|bihar|bpsc|bssc|rajasthan|rpsc|mp\s*police|mppsc|haryana|jharkhand|jssc|uksssc|ukpsc|cgvyapam|cgssb/i, exam: "state exam", lang: "hi" },
+  { re: /ntpc/i, exam: "RRB NTPC", lang: "hien", slug: "rrb-ntpc" },
+  { re: /rrb\s*je|\bje\b|junior\s*engineer/i, exam: "RRB JE", lang: "hien", slug: "rrb-je" },
+  { re: /afcat/i, exam: "AFCAT", lang: "hien", slug: "afcat" },
+  { re: /coast\s*guard/i, exam: "Coast Guard", lang: "hien", slug: "coast-guard-assistant-commandant" },
+  { re: /rbi/i, exam: "RBI Grade B / A", lang: "hien", slug: "rbi-grade-a" },
+  { re: /icar/i, exam: "ICAR Technician", lang: "hien", slug: "icar-technical-assistant" },
   { re: /\bmts\b/i, exam: "SSC MTS", lang: "hien" },
   { re: /\bcpo\b/i, exam: "SSC CPO", lang: "hien" },
   { re: /\brpf\b/i, exam: "RPF", lang: "hien" },
-  { re: /\bje\b|junior\s*engineer/i, exam: "RRB / SSC JE", lang: "hien" },
   { re: /ctet|\btet\b|teacher/i, exam: "TET / teacher exam", lang: "hien" },
   { re: /agniveer|army|navy|air\s*force|defence/i, exam: "defence exam", lang: "hien" },
   { re: /ibps|\bsbi\b|bank/i, exam: "bank exam", lang: "hien" },
-  { re: /group\s*d|grp\s*d/i, exam: "RRB Group D", lang: "hien" },
-  { re: /alp/i, exam: "RRB ALP", lang: "hien" },
-  { re: /ssc\s*gd|\bgd\b/i, exam: "SSC GD", lang: "hien" },
-  { re: /chsl/i, exam: "SSC CHSL", lang: "hien" },
-  { re: /cgl/i, exam: "SSC CGL", lang: "hien" },
+  { re: /group\s*d|grp\s*d/i, exam: "RRB Group D", lang: "hien", slug: "rrb-group-d" },
+  { re: /alp/i, exam: "RRB ALP", lang: "hien", slug: "rrb-alp" },
+  { re: /ssc\s*gd|\bgd\b/i, exam: "SSC GD", lang: "hien", slug: "ssc-gd" },
+  { re: /chsl/i, exam: "SSC CHSL", lang: "hien", slug: "ssc-chsl" },
+  { re: /cgl/i, exam: "SSC CGL", lang: "hien", slug: "ssc-cgl" },
 ];
 const TRIGGER = /mock|test|link|free|details?|info|syllabus|pdf|notes|join|ntpc|group\s*d|alp|ssc|rrb|gd|chsl|cgl|police|লিংক|লিঙ্ক|মক|टेस्ट|लिंक|मॉक|chahiye|chai|dijiye|দিন/i;
 
@@ -44,8 +59,11 @@ function detectExam(text) {
   return { exam: "govt exam", lang: "hien" };
 }
 
+const examUrl = (env, e, src, campaign = "autoreply") =>
+  `${env.SITE_URL}/${e.slug || e.page || ""}?utm_source=${src}&utm_medium=dm&utm_campaign=${campaign}`;
+
 function dmText(env, e, src) {
-  const link = `${env.SITE_URL}/?utm_source=${src}&utm_medium=dm&utm_campaign=autoreply`;
+  const link = examUrl(env, e, src);
   const tg = env.TELEGRAM_URL;
   if (e.lang === "bn")
     return `নমস্কার! ${e.exam}-এর প্রস্তুতির জন্য MockKaro-তে ফ্রি মক টেস্ট দিন 👇\n${link}\n\nনতুন চাকরির আপডেট পেতে আমাদের ফলো করুন আর Telegram চ্যানেলে যোগ দিন: ${tg}\n\nMock karo, pass karo!\n— MockKaro team`;
@@ -60,6 +78,59 @@ const PUBLIC = {
   hien: ["Link sent to your inbox 📩 इनबॉक्स चेक करें!", "धन्यवाद! Free mock link DM में भेजा है ✅", "Sent! Follow for daily job updates 🙌"],
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------- comment-for-resource campaigns (D1 settings "campaigns" = JSON [{word,url,label}]) ----------
+const DEFAULT_CAMPAIGNS = [
+  { word: "notes", url: "/notes", label: "free notes / study material" },
+  { word: "pdf", url: "/notes", label: "free notes PDF" },
+  { word: "pyq", url: "/notes", label: "previous year papers & notes" },
+  { word: "quiz", url: "/quiz", label: "today's free quiz" },
+  { word: "live", url: "/live", label: "Sunday free live mock" },
+];
+async function findCampaign(env, text) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='campaigns'").first().catch(() => null);
+  let list = DEFAULT_CAMPAIGNS;
+  try { if (row) list = JSON.parse(row.value); } catch {}
+  const t = String(text).toLowerCase();
+  return list.find((c) => new RegExp(`(^|[^a-z0-9])${esc(String(c.word).toLowerCase())}([^a-z0-9]|$)`).test(t)) || null;
+}
+function campaignText(env, c, e, src) {
+  const url = /^https?:/.test(c.url) ? c.url : `${env.SITE_URL}${c.url}?utm_source=${src}&utm_medium=dm&utm_campaign=${encodeURIComponent(c.word)}`;
+  const mock = examUrl(env, e, src, c.word);
+  if (e.lang === "bn") return `নমস্কার! এই নিন ${c.label} 👇\n${url}\n\nফ্রি মক টেস্ট: ${mock}\n\nআপডেটের জন্য ফলো করুন আর Telegram-এ যোগ দিন: ${env.TELEGRAM_URL}\n\nMock karo, pass karo!\n— MockKaro team`;
+  return `नमस्ते! Here is your ${c.label} 👇\n${url}\n\nFree mock test: ${mock}\n\nफॉलो करें और Telegram जॉइन करें / Follow us & join Telegram: ${env.TELEGRAM_URL}\n\nMock karo, pass karo!\n— MockKaro team`;
+}
+
+// ---------- DM FAQ (prices are never hard-coded: the pricing page is the source) ----------
+const FAQ = [
+  { re: /refund|payment|paise?\s*kat|deduct|failed|not\s*received|nahi\s*mila|पैसे|भुगतान|পেমেন্ট|টাকা\s*কেটে/i, id: "support" },
+  { re: /price|kitna|kitne|cost|charge|plan|subscription|\bpass\b|₹|\brs\.?\b|कीमत|दाम|कितना|প্রাইস|দাম|কত\s*টাকা/i, id: "price" },
+  { re: /which\s*exam|kaun\s*s[ae]\s*exam|exam\s*list|all\s*exams|कौन\s*से|কোন\s*কোন/i, id: "exams" },
+  { re: /\bapp\b|play\s*store|android|ऐप|অ্যাপ/i, id: "app" },
+  { re: /hindi|bengali|bangla|english|language|भाषा|ভাষা/i, id: "lang" },
+];
+function faqAnswer(env, text, src) {
+  const f = FAQ.find((x) => x.re.test(text));
+  if (!f) return null;
+  const u = (p) => `${env.SITE_URL}${p}?utm_source=${src}&utm_medium=dm&utm_campaign=faq`;
+  const bn = /[\u0980-\u09FF]/.test(text);
+  const end = `\n\nMock karo, pass karo!\n— MockKaro team`;
+  const A = {
+    support: bn ? `পেমেন্ট বা রিফান্ডের সমস্যার জন্য আপনার ইমেল আর পেমেন্ট আইডি সহ WhatsApp করুন: +91 91269 73832। আমরা দ্রুত সাহায্য করব।` : `Payment ya refund problem ke liye apna email aur payment ID WhatsApp karein: +91 91269 73832. Hum jaldi help karenge.`,
+    price: bn ? `ফ্রি মক টেস্ট সবার জন্য ফ্রি। সব প্ল্যান ও দাম এখানে দেখুন 👇\n${u("/pricing")}` : `Free mock sabke liye free hai. Saare plans aur current price yahan dekhein 👇\n${u("/pricing")}`,
+    exams: bn ? `কেন্দ্রীয় ও রাজ্যের সব পরীক্ষার মক এখানে 👇\n${u("/exams")}` : `Central aur state ke saare exams ki list yahan hai 👇\n${u("/exams")}`,
+    app: bn ? `MockKaro ওয়েবসাইট অ্যাপের মতোই চলে: ${u("/")} খুলে "Add to Home screen" করুন। Android অ্যাপ শীঘ্রই আসছে।` : `MockKaro website app ki tarah chalti hai: ${u("/")} kholo aur "Add to Home screen" karo. Android app jaldi aa raha hai.`,
+    lang: bn ? `মক টেস্ট English + Hindi-তে; পশ্চিমবঙ্গের পরীক্ষা Bengali + English-এ 👇\n${u("/exams")}` : `Mocks English + Hindi mein hain; West Bengal exams Bengali + English mein 👇\n${u("/exams")}`,
+  };
+  return A[f.id] + end;
+}
+
+// ---------- spam comments: hidden, never answered ----------
+const SPAM = /https?:\/\/(?!(www\.)?mockkaro\.in)|www\.(?!mockkaro)|wa\.me|t\.me\/(?!mockkaro)|\bearn\b|income|investment|crypto|bitcoin|forex|trading\s*tips|followers|promotion|collab|loan|betting|casino|rummy|lottery/i;
+async function hideComment(env, platform, commentId) {
+  if (platform === "instagram") await graph(env, commentId, { ig: true, method: "POST", params: { hide: "true" } });
+  else await graph(env, commentId, { method: "POST", params: { is_hidden: "true" } });
+}
 
 // ---------- helpers ----------
 const json = (data, status = 200, env) =>
@@ -148,7 +219,13 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
   const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
   if (await alreadyHandled(env, commentId)) return;
-  if (!(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
+  if (SPAM.test(text)) {
+    let ok = true, error;
+    try { await hideComment(env, platform, commentId); } catch (err) { ok = false; error = String(err.message || err); }
+    return logReply(env, { platform, kind: "hidden", extId: commentId, userId: fromId, ok, error });
+  }
+  const camp = await findCampaign(env, text);
+  if (!camp && !(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
 
   const e = detectExam(text);
   const src = platform === "instagram" ? "ig" : "fb";
@@ -157,8 +234,13 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
     if (!(await dmSentRecently(env, fromId))) {
       // Private reply: 1 message per comment, allowed by Meta for comments on our own posts
       const ig = platform === "instagram";
-      await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", { ig, method: "POST", body: { recipient: { comment_id: commentId }, message: { text: dmText(env, e, src) } } });
+      const txt = camp ? campaignText(env, camp, e, src) : dmText(env, e, src);
+      await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", { ig, method: "POST", body: { recipient: { comment_id: commentId }, message: { text: txt } } });
     }
+  } catch (err) {
+    ok = false; error = String(err.message || err);
+  }
+  try {
     const pub = pick(PUBLIC[e.lang]);
     if (platform === "instagram") await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message: pub } });
     else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: pub } });
@@ -198,20 +280,52 @@ async function handleMessage(env, platform, m, ownId) {
   const mid = m.message?.mid;
   const sender = m.sender?.id;
   if (!text || !mid || m.message?.is_echo || [env.PAGE_ID, env.IG_USER_ID, ownId].includes(sender)) return;
-  if (!(await isTrigger(env, text)) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
-  if (await alreadyHandled(env, mid) || (await dmSentRecently(env, sender))) return;
+  if (await alreadyHandled(env, mid)) return;
+  const src = platform === "instagram" ? "ig" : "fb";
   const e = detectExam(text);
+  // Order: FAQ answer (always, they asked) > resource campaign word > mock link (keyword or greeting, max 1 per 24h)
+  let reply = faqAnswer(env, text, src), kind = "faq";
+  if (!reply) {
+    const camp = await findCampaign(env, text);
+    if (camp) { reply = campaignText(env, camp, e, src); kind = "dm"; }
+  }
+  if (!reply) {
+    if (!(await isTrigger(env, text)) && !/^(hi|hello|hey|namaste|নমস্কার|नमस्ते)\b/i.test(text.trim())) return;
+    if (await dmSentRecently(env, sender)) return;
+    reply = dmText(env, e, src); kind = "dm";
+  }
   let ok = true, error;
   try {
     const ig = platform === "instagram";
     await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", {
       ig,
       method: "POST",
-      body: { recipient: { id: sender }, messaging_type: "RESPONSE", message: { text: dmText(env, e, platform === "instagram" ? "ig" : "fb") } },
+      body: { recipient: { id: sender }, messaging_type: "RESPONSE", message: { text: reply } },
     });
   } catch (err) { ok = false; error = String(err.message || err); }
-  await logReply(env, { platform, kind: "dm", extId: mid, userId: sender, exam: e.exam, ok, error });
+  await logReply(env, { platform, kind, extId: mid, userId: sender, exam: e.exam, ok, error });
   await addProspect(env, { platform, source: "dm", extId: `${platform}:user:${sender}`, caption: text, exam: e.exam, score: 95 });
+}
+
+// ---------- chat menu: ice breakers on Messenger + Instagram (set daily, idempotent) ----------
+const ICE = [
+  { question: "Free mock test chahiye 🎯", payload: "MOCK" },
+  { question: "Price kitna hai? 💰", payload: "PRICE" },
+  { question: "Kaun se exams hain? 📚", payload: "EXAMS" },
+  { question: "Payment problem 📞", payload: "SUPPORT" },
+];
+async function setupChatMenu(env) {
+  const pg = await pageInfo(env);
+  const out = {};
+  const body = { ice_breakers: [{ locale: "default", call_to_actions: ICE }] };
+  for (const platform of ["messenger", "instagram"]) {
+    try {
+      const url = `https://graph.facebook.com/${env.GRAPH_VERSION}/me/messenger_profile?platform=${platform}&access_token=${encodeURIComponent(pg.token)}`;
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(platform === "messenger" ? { ...body, get_started: { payload: "GET_STARTED" } } : body) });
+      out[platform] = await r.json();
+    } catch (e) { out[platform] = "ERROR: " + e.message; }
+  }
+  return out;
 }
 
 async function handleWebhook(env, body) {
@@ -457,6 +571,7 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 200, env).headers });
     if (url.pathname === "/api/meta-check" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await metaCheck(env), 200, env);
+    if (url.pathname === "/api/setup-menu" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await setupChatMenu(env).catch((e) => ({ error: e.message })), 200, env);
     if (url.pathname === "/api/poll" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await pollAll(env), 200, env);
 
     if (url.pathname === "/webhook") {
@@ -474,7 +589,7 @@ export default {
     return new Response("not found", { status: 404 });
   },
   async scheduled(event, env, ctx) {
-    if (event.cron === "30 3 * * *") ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env)]));
+    if (event.cron === "30 3 * * *") ctx.waitUntil(Promise.all([refreshIgToken(env).catch(() => {}), discover(env), setupChatMenu(env).catch(() => {})]));
     else ctx.waitUntil(pollAll(env));
   },
 };
