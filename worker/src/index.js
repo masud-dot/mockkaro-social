@@ -78,6 +78,18 @@ const PUBLIC = {
   hien: ["Link sent to your inbox 📩 इनबॉक्स चेक करें!", "धन्यवाद! Free mock link DM में भेजा है ✅", "Sent! Follow for daily job updates 🙌"],
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// Our own reply texts: a comment that is one of these is ours (Facebook may hide "from" on Page replies).
+function isOwnText(t) {
+  const x = String(t).trim();
+  return [...Object.values(PUBLIC).flat(), ...Object.values(OTHER).flat()].some((m) => m.trim() === x) || /MockKaro team\s*$/.test(x);
+}
+async function postReply(env, platform, commentId, message) {
+  const r = platform === "instagram"
+    ? await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message } })
+    : await graph(env, `${commentId}/comments`, { method: "POST", params: { message } });
+  if (r?.id) await logReply(env, { platform, kind: "own", extId: r.id, ok: true });
+  return r;
+}
 
 // ---------- comment-for-resource campaigns (D1 settings "campaigns" = JSON [{word,url,label}]) ----------
 const DEFAULT_CAMPAIGNS = [
@@ -274,6 +286,7 @@ async function addProspect(env, p) {
 async function handleComment(env, { platform, commentId, text, fromId, fromName, ownId }) {
   const ownIds = [env.PAGE_ID, env.IG_USER_ID, ownId];
   if (!text || !commentId || ownIds.includes(fromId)) return; // never reply to ourselves
+  if (isOwnText(text)) return logReply(env, { platform, kind: "own", extId: commentId, userId: fromId, ok: true });
   if (await alreadyHandled(env, commentId)) return;
   if (SPAM.test(text)) {
     let ok = true, error;
@@ -281,7 +294,8 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
     return logReply(env, { platform, kind: "hidden", extId: commentId, userId: fromId, ok, error });
   }
   const camp = await findCampaign(env, text);
-  const row = camp ? null : await sheetMatch(env, text);
+  let row = camp ? null : await sheetMatch(env, text);
+  if (!camp && !row && FAQ.find((x) => x.id === "price").re.test(text)) row = await sheetGeneral(env);
   if (!camp && !row && !(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
 
   const e = detectExam(text);
@@ -298,9 +312,7 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
     ok = false; error = String(err.message || err);
   }
   try {
-    const pub = pick(PUBLIC[e.lang]);
-    if (platform === "instagram") await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message: pub } });
-    else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: pub } });
+    await postReply(env, platform, commentId, pick(PUBLIC[e.lang]));
   } catch (err) {
     ok = false; error = String(err.message || err);
   }
@@ -324,8 +336,7 @@ async function replyOther(env, { platform, commentId, text, fromId }) {
   const msg = pick(OTHER[lang] || OTHER.hien);
   let ok = true, error;
   try {
-    if (platform === "instagram") await graph(env, `${commentId}/replies`, { ig: true, method: "POST", params: { message: msg } });
-    else await graph(env, `${commentId}/comments`, { method: "POST", params: { message: msg } });
+    await postReply(env, platform, commentId, msg);
   } catch (err) {
     ok = false; error = String(err.message || err);
   }
@@ -507,7 +518,7 @@ const recent = (t, h) => (Date.now() - Date.parse(t)) / 36e5 <= h;
 
 async function pollFacebook(env) {
   const pg = await pageInfo(env);
-  const data = await graph(env, `${pg.id}/feed`, { params: { fields: "id,created_time,comments.limit(50){id,message,from,created_time}", limit: "10" } });
+  const data = await graph(env, `${pg.id}/feed`, { params: { fields: "id,created_time,comments.filter(toplevel).limit(50){id,message,from,created_time,parent}", limit: "10" } });
   let checked = 0, handled = 0;
   for (const post of data.data || []) {
     for (const c of post.comments?.data || []) {
