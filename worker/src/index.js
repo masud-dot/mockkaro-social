@@ -60,7 +60,7 @@ function detectExam(text) {
 }
 
 const examUrl = (env, e, src, campaign = "autoreply") =>
-  `${env.SITE_URL}/${e.slug || e.page || ""}?utm_source=${src}&utm_medium=dm&utm_campaign=${campaign}`;
+  `${env.SITE_URL}/${e.slug ? e.slug + "-mock-test" : e.page || ""}?utm_source=${src}&utm_medium=dm&utm_campaign=${campaign}`;
 
 function dmText(env, e, src) {
   const link = examUrl(env, e, src);
@@ -99,6 +99,62 @@ function campaignText(env, c, e, src) {
   const mock = examUrl(env, e, src, c.word);
   if (e.lang === "bn") return `নমস্কার! এই নিন ${c.label} 👇\n${url}\n\nফ্রি মক টেস্ট: ${mock}\n\nআপডেটের জন্য ফলো করুন আর Telegram-এ যোগ দিন: ${env.TELEGRAM_URL}\n\nMock karo, pass karo!\n— MockKaro team`;
   return `नमस्ते! Here is your ${c.label} 👇\n${url}\n\nFree mock test: ${mock}\n\nफॉलो करें और Telegram जॉइन करें / Follow us & join Telegram: ${env.TELEGRAM_URL}\n\nMock karo, pass karo!\n— MockKaro team`;
+}
+
+// ---------- exam price sheet (Google Sheet, public view link; auto-updated by the site scheduler) ----------
+// Columns used: A exam, B full name, E link, F reply English, G reply local, L site key. Cached in D1 for 10 minutes.
+function parseCsv(t) {
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n") { row.push(f); rows.push(row); row = []; f = ""; }
+    else if (c !== "\r") f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+async function loadSheet(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key='sheet_cache'").first().catch(() => null);
+  if (row) { const c = JSON.parse(row.value); if (Date.now() - c.at < 6e5) return c.rows; }
+  const id = env.SHEET_ID || "1-QQ8XdWS_wPn3eDbBRChVYtqkGYUMyQAnvpcL1o0nr4";
+  const q = encodeURIComponent("select A,B,E,F,G,L");
+  const r = await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent("Exam price list")}&tq=${q}`);
+  if (!r.ok) { if (row) return JSON.parse(row.value).rows; throw new Error("sheet HTTP " + r.status); }
+  const rows = parseCsv(await r.text()).slice(1).filter((x) => x[0] && x[3])
+    .map(([exam, full, link, en, local, key]) => ({ exam, full, link, en, local, key }));
+  if (rows.length) await env.DB.prepare("INSERT OR REPLACE INTO settings(key,value) VALUES('sheet_cache',?)").bind(JSON.stringify({ at: Date.now(), rows })).run();
+  return rows;
+}
+const norm = (s) => ` ${String(s).toLowerCase().replace(/[^a-z0-9\u0900-\u097f\u0980-\u09ff]+/g, " ").trim()} `;
+const STOP = new Set(["exam", "mock", "test", "the", "and", "of", "for", "2026", "2027"]);
+// Find the sheet row for the exam named in the text: known slug first, then the row whose short name words all appear.
+async function sheetMatch(env, text) {
+  let rows;
+  try { rows = await loadSheet(env); } catch { return null; }
+  const t = norm(text);
+  let best = null, bestLen = 0;
+  for (const r of rows) {
+    if (r.key === "_general") continue;
+    for (const name of [r.exam, r.key.replace(/-/g, " ")]) {
+      const words = norm(name).trim().split(" ").filter((w) => w.length > 1 && !STOP.has(w));
+      if (words.length && words.every((w) => t.includes(` ${w} `)) && words.join(" ").length > bestLen) { best = r; bestLen = words.join(" ").length; }
+    }
+  }
+  if (best) return best;
+  const slug = detectExam(text).slug;
+  return (slug && rows.find((x) => x.key === slug)) || null;
+}
+async function sheetGeneral(env) {
+  try { return (await loadSheet(env)).find((x) => x.key === "_general") || null; } catch { return null; }
+}
+function sheetReply(r, text) {
+  const local = /[\u0900-\u097f\u0980-\u09ff]/.test(text) && r.local;
+  let msg = local ? r.local : r.en;
+  if (msg.length > 990) msg = msg.slice(0, msg.lastIndexOf("\n", 990)); // Instagram DM limit is 1000 characters
+  return msg;
 }
 
 // ---------- DM FAQ (prices are never hard-coded: the pricing page is the source) ----------
@@ -225,7 +281,8 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
     return logReply(env, { platform, kind: "hidden", extId: commentId, userId: fromId, ok, error });
   }
   const camp = await findCampaign(env, text);
-  if (!camp && !(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
+  const row = camp ? null : await sheetMatch(env, text);
+  if (!camp && !row && !(await isTrigger(env, text))) return replyOther(env, { platform, commentId, text, fromId });
 
   const e = detectExam(text);
   const src = platform === "instagram" ? "ig" : "fb";
@@ -234,7 +291,7 @@ async function handleComment(env, { platform, commentId, text, fromId, fromName,
     if (!(await dmSentRecently(env, fromId))) {
       // Private reply: 1 message per comment, allowed by Meta for comments on our own posts
       const ig = platform === "instagram";
-      const txt = camp ? campaignText(env, camp, e, src) : dmText(env, e, src);
+      const txt = camp ? campaignText(env, camp, e, src) : row ? sheetReply(row, text) : dmText(env, e, src);
       await graph(env, ig ? `${ownId || (await igUserId(env))}/messages` : "me/messages", { ig, method: "POST", body: { recipient: { comment_id: commentId }, message: { text: txt } } });
     }
   } catch (err) {
@@ -284,7 +341,15 @@ async function handleMessage(env, platform, m, ownId) {
   const src = platform === "instagram" ? "ig" : "fb";
   const e = detectExam(text);
   // Order: FAQ answer (always, they asked) > resource campaign word > mock link (keyword or greeting, max 1 per 24h)
-  let reply = faqAnswer(env, text, src), kind = "faq";
+  let reply = null, kind = "faq";
+  const f = FAQ.find((x) => x.re.test(text));
+  if (f?.id === "support") reply = faqAnswer(env, text, src);
+  if (!reply) {
+    const row = await sheetMatch(env, text);
+    if (row) { reply = sheetReply(row, text); kind = "sheet"; }
+    else if (f?.id === "price") { const g = await sheetGeneral(env); if (g) { reply = sheetReply(g, text); kind = "sheet"; } }
+  }
+  if (!reply) reply = faqAnswer(env, text, src);
   if (!reply) {
     const camp = await findCampaign(env, text);
     if (camp) { reply = campaignText(env, camp, e, src); kind = "dm"; }
@@ -571,6 +636,11 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: json({}, 200, env).headers });
     if (url.pathname === "/api/meta-check" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await metaCheck(env), 200, env);
+    if (url.pathname === "/api/sheet-test" && url.searchParams.get("t") === env.ADMIN_TOKEN) {
+      const q = url.searchParams.get("q") || "";
+      const r = (await sheetMatch(env, q)) || (await sheetGeneral(env));
+      return json({ q, matched: r?.exam, reply: r ? sheetReply(r, q) : null }, 200, env);
+    }
     if (url.pathname === "/api/setup-menu" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await setupChatMenu(env).catch((e) => ({ error: e.message })), 200, env);
     if (url.pathname === "/api/poll" && url.searchParams.get("t") === env.ADMIN_TOKEN) return json(await pollAll(env), 200, env);
 
